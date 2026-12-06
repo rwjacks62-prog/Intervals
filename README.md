@@ -36,6 +36,18 @@ For a run or strength session you did without the app. **Mark done** sits next t
 
 Saved data: no names changed. Logged sessions are saved like ones done in the app, with one new field, `src: "manual"`; strength has no sets.
 
+## Free run (v2)
+
+A one-off run outside the plan. **Workouts → Free run**.
+
+- Type: Easy, Tempo, Threshold, Intervals or Race. Distance: quick picks (3, 5, 8, 10, 12 km; 5K, 10K, half, marathon) or type any distance. Intervals: reps, rep length (distance or time) and jog recovery.
+- Every pace comes from **your current 10K time** (default 40:45, the plan goal; change it on the screen and it's remembered). With P = 10K pace: easy P + 70–100 s/km, tempo P + 20–30, threshold P + 10–15, intervals P − 10 to −5. Race: Riegel, 10K time × (distance ÷ 10)^1.06, at even pace. At 40:45 these are the plan's own paces.
+- Shape: easy all at easy pace; tempo and threshold have an easy warm-up and warm-down counted in the total (1.5 km each, 1 km each under 6 km); intervals have the plan's 12 min warm-up with strides and 8 min warm-down; race holds the first km back 2 s/km, like the plan race. The screen shows the breakdown, target paces and estimated finish before you start.
+- Coaching: the plan's engines. Intervals run on the plan's interval engine (so later changes to interval calls apply to both). Tempo and threshold blocks are judged with the on-pace window and a call every 500 m, like race-pace blocks. Outdoor or Treadmill, as for plan runs.
+- Saved in the activity log and Recent runs as "Free run · Tempo 8 km" etc., with the same summary, route map and GPX. It never ticks off a plan session (here or on the original page).
+
+Saved data: no names changed. Free runs are saved with the other runs, as `kind: "free"` plus a `free` field (type, name, the 10K time used). Your 10K time and the last free run you set up are under their own key, `sub41-free-v1`, and are included in backups.
+
 ## Strength layout of 23 Nov (v2)
 
 From the updated programme (`claude/strength-programme.md`, action A8):

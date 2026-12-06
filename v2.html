@@ -556,6 +556,20 @@ label.btn:active { transform: translateY(1px); }
 /* Keeping the screen on (v2): the warning above Start, and the out-of-sight video used when there is no wake lock */
 .sticky-bar .banner { margin: 0 0 0.6rem; }
 .nosleep { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; }
+/* Free run (v2): the third choice on Workouts, the type picker, and "or type" fields under the quick picks */
+.choice.span2 { grid-column: 1 / -1; min-height: 0; }
+.pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.pick button { appearance: none; border: 2px solid var(--fg); border-radius: 0.75rem; background: transparent; min-height: 2.75rem; padding: 0 0.3rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.pick button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.pick button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.free-form .field > .seg + .seg { margin-top: 0.35rem; }
+.f-in { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 0.2rem; }
+.f-in label { flex: 1; min-width: 0; color: var(--fg-soft); font-size: 0.92rem; font-weight: 600; }
+.f-in input { width: 5.5rem; padding: 0.15rem 0 0.1rem; border: 0; border-bottom: 2px solid var(--fg); border-radius: 0; background: transparent; color: var(--fg); font-weight: 800; font-size: 1.3rem; text-align: center; font-variant-numeric: tabular-nums; }
+.f-in .unit { min-width: 2.2rem; font-weight: 700; }
+.f-t10 { max-width: 12rem; }
+.f-goal { align-self: flex-start; }
+.f-finish strong { color: var(--fg); font-size: 1.15em; font-variant-numeric: tabular-nums; }
 @media (max-width: 360px) { .fields, .choices { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { body, .unlock.holding .unlock-fill { transition: none; } }
 </style>
@@ -1383,14 +1397,20 @@ void main(){
     return mkCont("long", w, L.title, L.list, L.strides, null);
   }
   function intervalPlan(w) { return INTERVALS.find((p) => p.w === Math.min(10, Math.max(1, w))); }
-  function fmtWork(p) { return p.kind === "time" ? p.work / 60 + " min" : p.work >= 1000 ? p.work / 1000 + " km" : p.work + " m"; }
+  // An interval session's pace zone: the plan's (ZONES), or a free run's own (p.z, worked out from your 10K time)
+  const zoneOf = (p) => (p && p.z) || ZONES[p.zone];
+  // Time reps: whole minutes as "3 min" (all the plan's are), otherwise "90 s" or "2:30 min" (free runs)
+  function fmtWork(p) {
+    if (p.kind === "time") return p.work % 60 === 0 ? p.work / 60 + " min" : p.work < 120 ? p.work + " s" : fmtClock(p.work * 1000) + " min";
+    return p.work >= 1000 ? p.work / 1000 + " km" : p.work + " m";
+  }
   function iTitle(p) { return p.reps + " × " + fmtWork(p) + " " + ZONES[p.zone].name; }
   function contEst(plan) {
     let t = plan.segs.reduce((a, s) => a + s.dist / 1000 * s.pace, 0);
     return t;
   }
   function iEst(p) {
-    const work = p.kind === "time" ? p.work : p.work / 1000 * ZONES[p.zone].target;
+    const work = p.kind === "time" ? p.work : p.work / 1000 * zoneOf(p).target;
     return WARMUP + p.reps * work + (p.reps - 1) * p.rest + COOLDOWN;
   }
 
@@ -1419,15 +1439,16 @@ void main(){
     const r = paceRange(sg.desc);
     return r ? tmSpeed(r[0], r[1]) : tmSpeed(null, null, sg.target || sg.pace);
   }
-  function tmZone(zone) { const z = ZONES[zone], r = paceRange(z.band); return r ? tmSpeed(r[0], r[1]) : tmSpeed(null, null, z.target); }
-  const tmEasy = () => tmSeg(SEG.easy), tmStride = () => tmZone("intervals");
+  // zone: a ZONES name, or a zone itself (a free run's). p: the plan, for a free run's own easy and interval paces (p.ez, p.z).
+  function tmZone(zone) { const z = typeof zone === "string" ? ZONES[zone] : zone, r = paceRange(z.band); return r ? tmSpeed(r[0], r[1]) : tmSpeed(null, null, z.target); }
+  const tmEasy = (p) => (p && p.ez ? tmSpeed(p.ez.lo, p.ez.hi) : tmSeg(SEG.easy)), tmStride = (p) => tmZone(p && p.z ? p.z : "intervals");
   const tmRecover = () => ({ kmh: TM_RECOVER, lo: null, hi: null, pace: 3600 / TM_RECOVER });
   const tmSecs = (m, kmh) => m / 1000 / kmh * 3600; // seconds to run m metres at kmh
   const tmRangeText = (s) => (s.lo != null ? fmtKmh(s.lo) + "–" + fmtKmh(s.hi) + " km/h" : "");
   // An easy, long or race run on the treadmill as steps of steady speed from the start:
   // { a, b: seconds from the start, d0: metres at a, kmh, seg: block index, stride: stride number from 0, or -1 }
   function tmCont(plan) {
-    const steps = [], st = plan.strides, fast = tmStride().kmh;
+    const steps = [], st = plan.strides, fast = tmStride(plan).kmh;
     let t = 0, d = 0, strideAt = null;
     const add = (secs, kmh, seg, k) => { if (!(secs > 1e-6)) return; steps.push({ a: t, b: t + secs, d0: d, kmh: kmh, seg: seg, stride: k }); t += secs; d += secs * kmh / 3.6; };
     plan.segs.forEach((s, i) => {
@@ -1447,7 +1468,7 @@ void main(){
   // Interval sessions on the treadmill: every part runs on time. Each part gets its speed (ph.kmh) and its steps (ph.tms,
   // seconds from the start of the part: the warm-up has its strides in it). Distance reps get the time they take at their speed.
   function tmIntPhases(phases, p) {
-    const easy = tmEasy().kmh, fast = tmStride().kmh, work = tmZone(p.zone).kmh;
+    const easy = tmEasy(p).kmh, fast = tmStride(p).kmh, work = tmZone(zoneOf(p)).kmh;
     phases.forEach((ph) => {
       ph.kmh = ph.type === "work" ? work : ph.type === "rest" ? TM_RECOVER : easy;
       if (ph.type === "work" && ph.kind === "dist") ph.dur = tmSecs(ph.dist, work);
@@ -1640,6 +1661,9 @@ void main(){
   const saveStrength = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) {} };
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   const runKind = (x) => x.kind || "intervals";
+  // Free runs (v2) are saved as kind "free", so they never tick off a plan session. isInt: shown as an interval session (plan or free).
+  const isFree = (x) => !!(x && x.kind === "free" && x.free);
+  const isInt = (x) => runKind(x) === "intervals" || (isFree(x) && x.free.type === "intervals");
   // Padel you've marked done (v2), under its own key so it never touches the runs, routes, weights or week moves.
   // Each: { id, date (ISO), w: plan week, d: day 0 = Mon }
   const PKEY = "sub41-padel-v1";
@@ -1649,6 +1673,21 @@ void main(){
     if (raw) { const d = JSON.parse(raw); if (d && Array.isArray(d.items)) PD.items = d.items.filter((x) => x && typeof x.id === "string" && typeof x.date === "string" && Number.isInteger(x.w)); }
   } catch (e) {}
   const savePadel = () => { try { localStorage.setItem(PKEY, JSON.stringify(PD)); } catch (e) {} };
+  // Free run (v2): your 10K time (s), which every free-run pace comes from, and the free run you last set up.
+  // Under its own key, so it never touches the runs, routes, weights, padel or week moves.
+  const FKEY = "sub41-free-v1", T10_GOAL = 2445; // 40:45, the plan's goal
+  let FS = { v: 1, t10: T10_GOAL, last: null };
+  try {
+    const raw = localStorage.getItem(FKEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && typeof d === "object") {
+        if (Number.isFinite(d.t10) && d.t10 >= 1200 && d.t10 <= 7200) FS.t10 = Math.round(d.t10);
+        if (d.last && typeof d.last === "object") FS.last = d.last;
+      }
+    }
+  } catch (e) {}
+  const saveFree = () => { try { localStorage.setItem(FKEY, JSON.stringify(FS)); } catch (e) {} };
 
   function isDone(item, w) {
     if (item.t === "padel") return PD.items.some((x) => x.w === w);
@@ -1954,7 +1993,7 @@ void main(){
     gps.acc = c.accuracy;
     if (!(c.accuracy <= MAX_ACC)) { gps.state = "weak"; gps.dirty = true; refreshGps(); return; }
     gps.state = "good"; gps.goodAt = t;
-    if (ui.view === "runSetup") refreshGps();
+    if (ui.view === "runSetup" || ui.view === "freeSetup") refreshGps();
     const pt = { lat: c.latitude, lon: c.longitude, t: t }, prev = gps.last;
     if (!prev) { gps.last = pt; return; }
     const dt = (t - prev.t) / 1000;
@@ -1999,7 +2038,7 @@ void main(){
     let s;
     if (R.mode === "int") {
       const ph = R.phases[R.i];
-      s = ph.type === "work" ? { k: "work", lab: "Interval " + ph.n, n: ph.n, j: { mode: "target", target: ZONES[R.plan.zone].target }, sp: SPLIT }
+      s = ph.type === "work" ? { k: "work", lab: "Interval " + ph.n, n: ph.n, j: { mode: "target", target: zoneOf(R.plan).target }, sp: SPLIT }
         : { k: "jog", lab: ph.type === "warmup" ? "Warm-up" : ph.type === "rest" ? "Rest " + ph.n : "Warm-down" };
     } else {
       const sg = R.segs[R.segIdx];
@@ -2126,7 +2165,7 @@ void main(){
     }
   }
   function refreshGps() {
-    if (ui.view !== "runSetup") return;
+    if (ui.view !== "runSetup" && ui.view !== "freeSetup") return;
     const s = gpsSummary(), a = $("gpsStatus"), b = $("gpsNote"), btn = $("gpsBtn");
     if (a) a.innerHTML = '<span class="dot ' + s.cls + '"></span>' + esc(s.text);
     if (b) b.textContent = s.note;
@@ -2157,7 +2196,7 @@ void main(){
         lastT += 1000;
         let base = 330, spread = 18;
         if (R && !R.done) {
-          if (R.mode === "int") { const ph = R.phases[R.i]; if (ph.type === "work") { base = ZONES[R.plan.zone].target; spread = 11; } }
+          if (R.mode === "int") { const ph = R.phases[R.i]; if (ph.type === "work") { base = zoneOf(R.plan).target; spread = 11; } else if (R.plan.ez) base = R.plan.ez.pace; }
           else { const sg = R.segs[R.segIdx]; base = sg.pace - (sg.key === "easy" ? 8 : 0); spread = sg.key === "easy" ? 14 : 8; }
         }
         if (lastT - simSegAt > 50000) { simSegAt = lastT; simPace = base + (Math.random() * 2 - 1) * spread; }
@@ -2183,17 +2222,18 @@ void main(){
     const a = [{ type: "warmup", dur: WARMUP }];
     for (let n = 1; n <= p.reps; n++) {
       if (p.kind === "time") a.push({ type: "work", n: n, kind: "time", dur: p.work });
-      else a.push({ type: "work", n: n, kind: "dist", dist: p.work, est: p.work / 1000 * ZONES[p.zone].target });
+      else a.push({ type: "work", n: n, kind: "dist", dist: p.work, est: p.work / 1000 * zoneOf(p).target });
       if (n < p.reps) a.push({ type: "rest", n: n, dur: p.rest });
     }
     a.push({ type: "cool", dur: COOLDOWN });
     return a;
   }
   const phaseSecs = (ph) => (ph.dur != null ? ph.dur : ph.est);
-  function iStart(w, tm) {
-    const p = intervalPlan(w), t = Date.now(), phases = iBuild(p);
+  // plan: a free run's interval session (see freeBuild); otherwise the plan's session for week w. Both run on this one engine.
+  function iStart(w, tm, plan) {
+    const p = plan || intervalPlan(w), t = Date.now(), phases = iBuild(p);
     if (tm) tmIntPhases(phases, p); // treadmill (v2): every part on time, each with its speed
-    R = { mode: "int", kind: "intervals", plan: p, w: w, title: iTitle(p), phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, tm: !!tm,
+    R = { mode: "int", kind: "intervals", plan: p, w: w, title: p.free ? p.title : iTitle(p), free: p.free || null, phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, tm: !!tm,
           fired: {}, reps: [], cur: null, totalDist: 0, done: false, lastCall: null, note: null,
           // turn round (v2): distance at the start of this phase, distance and time per kind of phase, the turn, warm-down run on to home
           phD0: 0, agg: {}, turn: null, homeExt: false, homeSaid: false, tickAt: 0 };
@@ -2308,7 +2348,7 @@ void main(){
     const d0 = rep.dist, d1 = d0 + d;
     const timeAt = (x) => t0 + (x - d0) / (d1 - d0) * (t1 - t0);
     while (d1 >= rep.nextMark && (ph.kind === "time" || rep.nextMark < ph.dist)) {
-      const tc = timeAt(rep.nextMark), pace = Math.round((tc - rep.markAt) / 1000 * (1000 / SPLIT)), v = judgeTarget(ZONES[R.plan.zone].target, pace);
+      const tc = timeAt(rep.nextMark), pace = Math.round((tc - rep.markAt) / 1000 * (1000 / SPLIT)), v = judgeTarget(zoneOf(R.plan).target, pace);
       rep.splits.push({ m: rep.nextMark, pace: pace, v: v });
       R.lastCall = { m: rep.nextMark, pace: pace, v: v, unit: "m" };
       if (Date.now() - tc < 5000) say(PHRASE[v] + ". " + spokenPace(pace) + ".");
@@ -2332,11 +2372,11 @@ void main(){
   const iToHome = () => (R && R.turn ? Math.max(0, 2 * R.turn.d - R.totalDist) : null);
   // Paces (s/km) used for what's left: yours once there's enough to go on, otherwise easy 5:30, jogs 6:00, intervals at target
   function iPaces() {
-    const A = R.agg, own = (a) => (a && a.t >= 60 && a.d >= 150 ? a.t / (a.d / 1000) : null);
-    const easy = own(A.warmup) || own(A.cool) || TURN_EASY, jog = own(A.rest) || Math.max(TURN_JOG, easy + 30);
+    const A = R.agg, own = (a) => (a && a.t >= 60 && a.d >= 150 ? a.t / (a.d / 1000) : null), ez = R.plan.ez; // ez: a free run's easy pace
+    const easy = own(A.warmup) || own(A.cool) || (ez ? ez.pace : TURN_EASY), jog = own(A.rest) || (ez ? easy + 30 : Math.max(TURN_JOG, easy + 30));
     let wt = 0, wd = 0;
     R.reps.forEach((r) => { if (r.dist >= 50 && !r.skipped) { wt += r.time; wd += r.dist; } });
-    return { warmup: easy, cool: easy, rest: jog, work: wd >= 200 ? wt / (wd / 1000) : ZONES[R.plan.zone].target };
+    return { warmup: easy, cool: easy, rest: jog, work: wd >= 200 ? wt / (wd / 1000) : zoneOf(R.plan).target };
   }
   // Where each phase from now on starts and ends (m), and the whole workout's distance
   function iProject(t) {
@@ -2371,7 +2411,7 @@ void main(){
   }
   // Before the run: where the turn should come with the usual paces, for the run setup screen
   function iTurnPlan(p) {
-    const pace = { warmup: TURN_EASY, cool: TURN_EASY, rest: TURN_JOG, work: ZONES[p.zone].target };
+    const e = p.ez ? p.ez.pace : TURN_EASY, pace = { warmup: e, cool: e, rest: p.ez ? e + 30 : TURN_JOG, work: zoneOf(p).target };
     let x = 0;
     const b = iBuild(p).map((q) => { const d = q.type === "work" && q.kind === "dist" ? q.dist : q.dur / pace[q.type] * 1000, r = { q: q, a: x, b: x + d }; x += d; return r; });
     const half = x / 2, k = Math.max(0, b.findIndex((r) => half < r.b)), r = b[k];
@@ -2468,6 +2508,9 @@ void main(){
     } else if (R.kind === "race") intro = "Race start. First kilometre at 4 oh 6 to 4 oh 8. Hold back.";
     else if (R.segs.length === 1) intro += "Easy pace, 5 15 to 5 45.";
     else intro += spokenDist(first.dist) + " easy to start.";
+    // Free run (v2): its own paces, from your 10K time. A race too short to hold back is run even from the start.
+    if (R.free && !R.tm) intro = R.intro;
+    else if (R.free && R.kind === "race" && R.segs.length === 1) intro = "Race start. " + spokenDist(R.total) + ". Set the treadmill to " + fmtKmh(tmSeg(first).kmh) + ". Run even. " + TM_TIP;
     say(intro, true);
     beep(1320, 0.3, 0.3);
   }
@@ -2480,7 +2523,8 @@ void main(){
     if (!speak) return;
     let txt;
     if (R.tm) { say(tmSegText(i)); return; }
-    if (sg.key === "easy") txt = "Easy now: " + spokenDist(sg.dist) + ".";
+    if (sg.enter) txt = sg.enter; // free run (v2): said with its own paces
+    else if (sg.key === "easy") txt = "Easy now: " + spokenDist(sg.dist) + ".";
     else if (sg.key === "steady") txt = "Steady now: " + spokenDist(sg.dist) + " at 4 40 to 4 50.";
     else if (sg.key === "build") txt = "Start building: " + spokenDist(sg.dist) + ", from 4 45 down to 4 20.";
     else if (sg.key === "race") txt = "Race pace now: " + spokenDist(sg.dist) + " at 4 oh 5.";
@@ -2663,7 +2707,7 @@ void main(){
     if (el < st.n * cyc) R.qVoid = true; // strides are meant to be quick: no 250 m pace checks until they're over
     for (let k = 0; k < st.n; k++) {
       const s0 = k * cyc;
-      if (el >= s0 && !R.fired["s" + k]) { R.fired["s" + k] = true; if (el - s0 < 4) { say("Stride " + (k + 1) + " of " + st.n + (R.tm ? ": " + fmtKmh(tmStride().kmh) : "") + ". Go.", true); beep(1320, 0.2, 0.25); } }
+      if (el >= s0 && !R.fired["s" + k]) { R.fired["s" + k] = true; if (el - s0 < 4) { say("Stride " + (k + 1) + " of " + st.n + (R.tm ? ": " + fmtKmh(tmStride(R).kmh) : "") + ". Go.", true); beep(1320, 0.2, 0.25); } }
       if (el >= s0 + st.on && !R.fired["e" + k]) { R.fired["e" + k] = true; if (el - s0 - st.on < 4) say(R.tm ? "Ease off: back to " + fmtKmh(tmSeg(R.segs[R.segIdx]).kmh) + "." : "Ease off.", true); }
     }
   }
@@ -2672,7 +2716,7 @@ void main(){
   // Easy, long and race runs on the treadmill (v2): coached by time. The estimated distance (speed × time) is fed into
   // the same km, halfway, block and finish calls as outdoors, so those come at the same points.
   // ---------------------------------------------------------------------
-  const TM_FOR = { easy: "for easy", steady: "for steady", build: "to build to threshold", race: "for race pace", hold: "to lock in", push: "for the last 3 kilometres" };
+  const TM_FOR = { easy: "for easy", steady: "for steady", build: "to build to threshold", race: "for race pace", hold: "to lock in", push: "for the last 3 kilometres", tempo: "for tempo", threshold: "for threshold" };
   const TM_CHEER = ["Nice and steady.", "Relax your shoulders.", "Stay tall.", "Looking good.", "Smooth and light.", "Keep it going.", "Strong work.", "Nearly there. Hold it.", "Good rhythm.", "Lovely."];
   // What's said at the start of block i: the speed to set, how far and how long
   function tmSegText(i) {
@@ -2680,7 +2724,7 @@ void main(){
     const set = (same ? "keep the treadmill at " : "set the treadmill to ") + fmtKmh(sp), long = spokenDist(sg.dist) + ", about " + spokenGap(tmSecs(sg.dist, sp) * 1000) + ".";
     if (sg.key === "push") return "Three to go. " + capFirst(set) + ", and push if you feel good.";
     if (sg.key === "hold") return "Lock in: " + set + ". Run even.";
-    const name = { easy: "Easy now", steady: "Steady now", build: "Build to threshold", race: "Race pace now" }[sg.key] || sg.label;
+    const name = sg.tmName || { easy: "Easy now", steady: "Steady now", build: "Build to threshold", race: "Race pace now" }[sg.key] || sg.label;
     return name + ": " + set + " for " + long;
   }
   const tmStepAt = (P, x) => P.steps.findIndex((s) => x < s.b - 1e-9);
@@ -2712,7 +2756,7 @@ void main(){
       if (k === 0) return;
       const prev = P.steps[k - 1];
       if (prev.kmh === x.kmh) return;
-      const what = x.stride >= 0 ? "for stride " + (x.stride + 1) : x.seg !== prev.seg ? TM_FOR[R.segs[x.seg].key] || "" : "";
+      const what = x.stride >= 0 ? "for stride " + (x.stride + 1) : x.seg !== prev.seg ? R.segs[x.seg].tmFor || TM_FOR[R.segs[x.seg].key] || "" : "";
       at("tw" + k, x.a - 10, () => say(tmWarn(prev.kmh, x.kmh, what), true));
       [3, 2, 1].forEach((n) => at("tc" + k + "_" + n, x.a - n, () => beep(880, 0.1, 0.2)));
     });
@@ -2738,13 +2782,13 @@ void main(){
   // The speeds a treadmill run used, for its record and Copy summary: [[label, km/h], …]
   function tmSpeedsUsed() {
     if (R.mode === "int") {
-      const work = R.phases.find((p) => p.type === "work"), out = [["Warm-up and warm-down", tmEasy().kmh], ["Strides", tmStride().kmh], ["Intervals", work.kmh]];
+      const work = R.phases.find((p) => p.type === "work"), out = [["Warm-up and warm-down", tmEasy(R.plan).kmh], ["Strides", tmStride(R.plan).kmh], ["Intervals", work.kmh]];
       if (R.phases.some((p) => p.type === "rest")) out.push(["Recoveries", TM_RECOVER]);
       return out;
     }
     const out = [];
     R.segs.forEach((sg) => { if (!out.some((x) => x[0] === sg.label)) out.push([sg.label, tmSeg(sg).kmh]); });
-    if (R.strides) out.push(["Strides", tmStride().kmh]);
+    if (R.strides) out.push(["Strides", tmStride(R).kmh]);
     return out;
   }
 
@@ -2752,14 +2796,20 @@ void main(){
   // Run engine: shared
   // =====================================================================
   function runStart() {
-    unlockAudio();
     const w = ui.rWeek || Math.min(planWeek(), 10), kind = ui.rKind || defaultRunKind(), tm = ui.rEnv === "treadmill";
+    runBegin(tm, () => {
+      if (kind === "intervals") iStart(w, tm);
+      else if (kind === "easy") cStart(easyPlan(w, ui.rVar || defaultEasyVar()), tm);
+      else cStart(longPlan(w), tm);
+    });
+  }
+  // Starts a run (plan or free) on the shared engines: start() sets R up
+  function runBegin(tm, start) {
+    unlockAudio();
     mapReset(); ui.lastRoute = null; ui.hl = null;
     if (tm) stopGps(); else startGps(); // treadmill (v2): no GPS
     gps.trail = [];
-    if (kind === "intervals") iStart(w, tm);
-    else if (kind === "easy") cStart(easyPlan(w, ui.rVar || defaultEasyVar()), tm);
-    else cStart(longPlan(w), tm);
+    start();
     requestWake();
     ui.view = "run"; ui.confirmEnd = false;
     setLock(true);
@@ -2805,13 +2855,13 @@ void main(){
     let rec;
     if (R.mode === "int") {
       const reps = R.reps.filter((r) => r.dist > 0 || r.time > 0);
-      rec = { kind: "intervals", date: new Date(R.startedAt).toISOString(), w: R.w, title: R.title, zone: R.plan.zone,
+      rec = { kind: R.free ? "free" : "intervals", date: new Date(R.startedAt).toISOString(), w: R.w, title: R.title, zone: R.plan.zone,
               dur: Math.round((endT - R.startedAt) / 1000), dist: Math.round(R.totalDist), reps: reps, complete: complete };
       if (R.turn) rec.turn = { d: Math.round(R.turn.d), t: Math.round(R.turn.t) }; // where you turned round: distance in m, time in s
       if (!reps.length) rec = null;
     } else {
       const dur = Math.round(((R.paused ? R.pauseAt : endT) - R.runStart) / 1000), dist = Math.round(R.totalDist);
-      rec = { kind: R.kind, v: R.v, date: new Date(R.startedAt).toISOString(), w: R.w, title: R.title, dur: dur, dist: dist,
+      rec = { kind: R.free ? "free" : R.kind, v: R.v, date: new Date(R.startedAt).toISOString(), w: R.w, title: R.title, dur: dur, dist: dist,
               avg: dist >= 100 ? dur / (dist / 1000) : null, kms: R.kms, blocks: R.blocks, complete: complete };
       if (R.mid) rec.mid = { at: R.mid.at, t: Math.round(R.mid.time) }; // halfway: distance in m, time in s without pauses
       if (dist < 100) rec = null;
@@ -2822,6 +2872,9 @@ void main(){
       rec.env = "treadmill";
       rec.tm = { v: 1, est: rec.dist, app: rec.dur, speeds: tmSpeedsUsed(), ask: true };
     }
+    // Free run (v2), as new fields only: kind "free" (so it never ticks off a plan session, here or on the original page)
+    // and free = { v, type: easy | tempo | threshold | intervals | race, name, t10: the 10K time (s) its paces came from, target (intervals) }
+    if (rec && R.free) rec.free = Object.assign({}, R.free);
     if (rec) { RS.history.push(rec); RS.history = RS.history.slice(-RUN_KEEP); saveRuns(); }
     let route = null;
     try { route = rtFinish(rec, endT); } catch (e) { route = null; }
@@ -3476,6 +3529,7 @@ void main(){
     switch (ui.view) {
       case "workouts": return renderWorkouts();
       case "runSetup": return renderRunSetup();
+      case "freeSetup": return ui.free ? renderFree() : (ui.view = "home", renderHome());
       case "run": return R ? renderRun() : (ui.view = "home", renderHome());
       case "runDone": return ui.lastRun ? renderRunDone() : (ui.view = "home", renderHome());
       case "liftSetup": return renderLiftSetup();
@@ -3511,7 +3565,7 @@ void main(){
   const dayText = (d) => (d ? fmtDay(d) : "");
   // A run's average pace: its own average, or for intervals the average over the intervals (as in Recent runs)
   function runAvg(r) {
-    if (runKind(r) !== "intervals" || isManual(r)) return r.avg;
+    if (!isInt(r) || isManual(r)) return r.avg;
     let t = 0, d = 0; (r.reps || []).forEach((x) => { if (x.dist >= 50) { t += x.time; d += x.dist; } });
     return d ? t / (d / 1000) : null;
   }
@@ -3770,7 +3824,8 @@ void main(){
     let h = '<section class="view scroll" aria-labelledby="wkoTitle">' + homeLink();
     h += "<header>" + homeLabel(pre, w) + '<h1 class="title" id="wkoTitle">Workouts</h1></header>';
     h += '<div class="choices"><button type="button" class="choice" data-act="go-run"><span class="big-word">Run</span><span class="sub">Easy, intervals, long run</span></button>' +
-      '<button type="button" class="choice" data-act="go-lift"><span class="big-word">Strength</span><span class="sub">Strength 1 or 2</span></button></div>';
+      '<button type="button" class="choice" data-act="go-lift"><span class="big-word">Strength</span><span class="sub">Strength 1 or 2</span></button>' +
+      '<button type="button" class="choice span2" data-act="go-free"><span class="big-word">Free run</span><span class="sub">A one-off run outside the plan: easy, tempo, threshold, intervals or race</span></button></div>';
     h += '<section aria-labelledby="weekTitle" id="weekSec"><div class="week-head"><h2 class="section-title" id="weekTitle">' + (pre ? "Week 1" : "This week") + "</h2>" +
       '<button type="button" class="btn small' + (edit ? " primary" : "") + '" data-act="' + (edit ? "wk-done" : "wk-edit") + '">' + (edit ? "Done" : "Edit week") + "</button></div>";
     if (edit) h += '<p class="wk-help">Drag ≡ to another day, or tap a session to pick a day.' + (w === 10 ? " Race week: moves are for this week only, and the race stays put." : "") + "</p>";
@@ -3843,19 +3898,8 @@ void main(){
     h += "</div>";
     h += '<div class="session">';
     if (tm) h += tmSetupHtml(kind, p);
-    else if (kind === "intervals") {
-      const z = ZONES[p.zone];
-      h += '<h2 class="session-name">' + esc(p.reps + " × " + fmtWork(p)) + '</h2><p class="session-sub">At ' + esc(z.name) + " (" + z.band + "/km), " +
-        (p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s") + " jog between. Pace call every 250 m: on pace means " + fmtPace(z.target - tol) + "–" + fmtPace(z.target + tol) + "/km.</p>";
-      h += '<ol class="steps"><li><span class="what">Warm-up<span>Easy, with 4 × 20 s strides from 8 min</span></span><span class="how">12 min</span></li>' +
-        '<li><span class="what">' + p.reps + " intervals of " + esc(fmtWork(p)) + "<span>" + (p.kind === "dist" ? "Each ends on GPS distance" : "Each ends on time") + '</span></span><span class="how">' + fmtPace(z.target) + "/km</span></li>" +
-        '<li><span class="what">Rest<span>Jog between intervals</span></span><span class="how">' + (p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s") + "</span></li>" +
-        '<li><span class="what">Warm-down<span>Easy, and on until you\'re home if you need longer</span></span><span class="how">8 min</span></li></ol>';
-      h += '<p class="total">About ' + Math.round(iEst(p) / 60) + " minutes in total.</p>";
-      const tp = iTurnPlan(p);
-      h += '<p class="session-sub">For an out and back: about ' + fmtKm(tp.total) + " in total, so you'll be told to turn round at about " + fmtKm(tp.at) + ", " + esc(tp.where) +
-        ". Never in the middle of an interval. It goes by your own paces on the day.</p>";
-    } else {
+    else if (kind === "intervals") h += intSetupHtml(p, tol);
+    else {
       h += '<h2 class="session-name">' + esc(p.title) + "</h2>";
       const sub = p.kind === "race" ? "Goal 40:45. A call every km with your split, average and pace check; distance left in the last 2.5 km." :
         "A call every km with your split and average pace. A pace check every 250 m speaks only when you're off pace" +
@@ -3880,13 +3924,31 @@ void main(){
       '<button type="button" class="link-btn" data-act="log-open" data-from="runSetup" style="width:100%">Done it without the app? Mark done</button></div></section>';
     app.innerHTML = h;
   }
+  // The session card for an interval session outdoors: the plan's, or a free run's (total: its own last line)
+  function intSetupHtml(p, tol, total) {
+    let h = "";
+    const z = zoneOf(p);
+    h += '<h2 class="session-name">' + esc(p.reps + " × " + fmtWork(p)) + '</h2><p class="session-sub">At ' + esc(z.name) + " (" + z.band + "/km), " +
+      (p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s") + " jog between. Pace call every 250 m: on pace means " + fmtPace(z.target - tol) + "–" + fmtPace(z.target + tol) + "/km.</p>";
+    const easy = p.ez ? "Easy (" + fmtPace(p.ez.lo) + "–" + fmtPace(p.ez.hi) + "/km)" : "Easy"; // a free run shows its easy pace
+    h += '<ol class="steps"><li><span class="what">Warm-up<span>' + easy + ', with 4 × 20 s strides from 8 min</span></span><span class="how">12 min</span></li>' +
+      '<li><span class="what">' + p.reps + " intervals of " + esc(fmtWork(p)) + "<span>" + (p.kind === "dist" ? "Each ends on GPS distance" : "Each ends on time") + '</span></span><span class="how">' + fmtPace(z.target) + "/km</span></li>" +
+      '<li><span class="what">Rest<span>Jog between intervals</span></span><span class="how">' + (p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s") + "</span></li>" +
+      '<li><span class="what">Warm-down<span>' + easy + ', and on until you\'re home if you need longer</span></span><span class="how">8 min</span></li></ol>';
+    h += total != null ? total : '<p class="total">About ' + Math.round(iEst(p) / 60) + " minutes in total.</p>";
+    const tp = iTurnPlan(p);
+    h += '<p class="session-sub">For an out and back: about ' + fmtKm(tp.total) + " in total, so you'll be told to turn round at about " + fmtKm(tp.at) + ", " + esc(tp.where) +
+      ". Never in the middle of an interval. It goes by your own paces on the day.</p>";
+    return h;
+  }
   // The treadmill version of the session card (v2): each part's speed in km/h, its range, and its time at that speed
-  function tmSetupHtml(kind, p) {
+  // total: a free run's own last line, in place of the plan's
+  function tmSetupHtml(kind, p, total) {
     let h = "";
     const row = (what, sub, how) => '<li><span class="what">' + what + "<span>" + sub + '</span></span><span class="how">' + how + "</span></li>";
     const kmhRange = (sp) => fmtKmh(sp.kmh) + " km/h" + (sp.lo != null ? " (" + tmRangeText(sp) + ")" : "");
     if (kind === "intervals") {
-      const z = ZONES[p.zone], sp = tmZone(p.zone), easy = tmEasy(), fast = tmStride(), rest = p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s";
+      const z = zoneOf(p), sp = tmZone(z), easy = tmEasy(p), fast = tmStride(p), rest = p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s";
       const work = p.kind === "dist" ? tmSecs(p.work, sp.kmh) : p.work;
       h += '<h2 class="session-name">' + esc(p.reps + " × " + fmtWork(p)) + '</h2><p class="session-sub">At ' + esc(z.name) + ": set the treadmill to <strong>" + fmtKmh(sp.kmh) + " km/h</strong>" +
         (sp.lo != null ? " (" + tmRangeText(sp) + ", the same as " + z.band + "/km)" : "") + ", with " + rest + " at " + fmtKmh(TM_RECOVER) + " km/h between. Coached by time: you're told each speed as it starts, with a call 10 seconds before every change.</p>";
@@ -3895,17 +3957,17 @@ void main(){
         row(p.reps + " intervals of " + esc(fmtWork(p)), (p.kind === "dist" ? esc(fmtWork(p)) + " at " + fmtKmh(sp.kmh) + " km/h takes " + fmtClock(work * 1000) + ", so each ends on time" : "At " + fmtKmh(sp.kmh) + " km/h, about " + fmtDist(work * sp.kmh / 3.6) + " each"), fmtKmh(sp.kmh) + " km/h") +
         row("Recovery", "Easy jog between intervals", rest + " at " + fmtKmh(TM_RECOVER) + " km/h") +
         row("Warm-down", "Easy at " + fmtKmh(easy.kmh) + " km/h", "8 min") + "</ol>";
-      h += '<p class="total">About ' + Math.round(tmIntEst(p) / 60) + " minutes and ~" + fmtKm(tmIntDist(p)) + " in total.</p>";
+      h += total != null ? total : '<p class="total">About ' + Math.round(tmIntEst(p) / 60) + " minutes and ~" + fmtKm(tmIntDist(p)) + " in total.</p>";
     } else {
       const P = tmCont(p);
-      h += '<h2 class="session-name">' + esc(p.title) + "</h2>";
+      h += '<h2 class="session-name">' + esc(p.free ? p.free.name : p.title) + "</h2>";
       h += '<p class="session-sub">Coached by time: you\'re told each speed to set as it starts, with a call 10 seconds before every change. A call every km and at halfway, from the distance worked out as speed × time.' +
-        (p.kind === "race" ? " Goal 40:45." : "") + "</p>";
+        (p.kind === "race" && !p.free ? " Goal 40:45." : "") + "</p>";
       h += '<ol class="steps">';
       p.segs.forEach((sg) => { const sp = tmSeg(sg); h += row(esc(sg.label), esc(kmhRange(sp)) + ", " + fmtPace(sp.pace) + "/km", fmtKm(sg.dist) + " · " + fmtClock(tmSecs(sg.dist, sp.kmh) * 1000)); });
-      if (p.strides) h += row("Strides", p.strides.n + " × 20 s at " + fmtKmh(tmStride().kmh) + " km/h, 40 s back at " + fmtKmh(tmSeg(p.segs[p.segs.length - 1]).kmh) + " between", "from " + fmtKm(p.strides.from));
+      if (p.strides) h += row("Strides", p.strides.n + " × 20 s at " + fmtKmh(tmStride(p).kmh) + " km/h, 40 s back at " + fmtKmh(tmSeg(p.segs[p.segs.length - 1]).kmh) + " between", "from " + fmtKm(p.strides.from));
       h += "</ol>";
-      h += '<p class="total">About ' + Math.round(P.total / 60) + " minutes at these speeds.</p>";
+      h += total != null ? total : '<p class="total">About ' + Math.round(P.total / 60) + " minutes at these speeds.</p>";
     }
     return h;
   }
@@ -3924,6 +3986,249 @@ void main(){
     return h + "</ul></section>";
   }
 
+  // ----- Free run (v2): a one-off run outside the plan -----
+  // Picked on Workouts. You choose the type and distance (or reps for intervals); every pace comes from your 10K time.
+  // It runs on the same engines as the plan's runs (intervals on the plan's interval engine) and is saved with the
+  // same summary, map and GPX, as kind "free", so it shows in Activities and Recent runs but never ticks off a session.
+  const FREE_TYPES = [["easy", "Easy"], ["tempo", "Tempo"], ["threshold", "Threshold"], ["intervals", "Intervals"], ["race", "Race"]];
+  const FREE_KM = [3, 5, 8, 10, 12];
+  const FREE_RACE = [["5k", "5K", 5000, "5K"], ["10k", "10K", 10000, "10K"], ["half", "Half", 21097.5, "half marathon"], ["marathon", "Marathon", 42195, "marathon"]];
+  const FREE_REPS = [4, 5, 6, 8, 10];
+  const FREE_REP_M = [[400, "400 m"], [800, "800 m"], [1000, "1 km"], [1600, "1.6 km"]];
+  const FREE_REP_T = [[60, "1 min"], [120, "2 min"], [180, "3 min"], [300, "5 min"]];
+  const FREE_REC = [[60, "60 s"], [90, "90 s"], [120, "2 min"], [180, "3 min"]];
+  // Every free-run pace (s/km) from one figure, your 10K time. P = 10K pace. Ranges are rounded to whole seconds and
+  // targets sit in their middle, so at 40:45 they're the plan's own: easy 5:15–5:45, tempo 4:25–4:35, threshold 4:15–4:20
+  // (4:17), intervals 3:55–4:00 (3:57).
+  function freePaces(t10) {
+    const P = t10 / 10, r = (lo, hi) => ({ lo: Math.round(P + lo), hi: Math.round(P + hi), target: Math.round(P + (lo + hi) / 2) });
+    return { P: P, easy: r(70, 100), tempo: r(20, 30), threshold: r(10, 15), intervals: r(-10, -5) };
+  }
+  // Race time from your 10K time (Riegel): 10K time × (distance ÷ 10 km)^1.06. 5K ≈ 19:33 and half ≈ 1:29:55 from 40:45.
+  const riegel = (t10, m) => t10 * Math.pow(m / 10000, 1.06);
+  // "4:04.5" for a half second, otherwise as fmtPace
+  const fmtPaceHalf = (s) => (Math.abs(s * 2 - Math.round(s * 2)) < 1e-9 && Math.round(s * 2) % 2 ? fmtPace(Math.floor(s)) + ".5" : fmtPace(s));
+  const kmName = (m) => +(m / 1000).toFixed(2) + " km";
+  const numIn = (v) => { const s = String(v == null ? "" : v).trim().replace(",", "."); return /^\d*\.?\d+$/.test(s) ? parseFloat(s) : NaN; };
+  // A time as typed: "1:30" is 1 min 30 s; a plain number is minutes up to 20, seconds above that ("2" = 2 min, "90" = 90 s)
+  function durIn(v) {
+    const s = String(v == null ? "" : v).trim(), m = /^(\d{1,2}):(\d{2})$/.exec(s);
+    if (m) return +m[2] < 60 ? +m[1] * 60 + +m[2] : NaN;
+    const n = numIn(s);
+    return !isFinite(n) ? NaN : n <= 20 ? Math.round(n * 60) : Math.round(n);
+  }
+  const repM = (v) => { let m = numIn(v); if (m > 0 && m <= 20) m *= 1000; return Math.round(m); }; // "1.6" is read as km
+  // The 10K time as typed (minutes : seconds), or null if it isn't one (20 to 120 minutes)
+  function freeT10(F) {
+    const mv = String(F.min || "").trim(), sv = String(F.sec || "").trim();
+    if (!/^\d{1,3}$/.test(mv) || !/^\d{0,2}$/.test(sv) || +sv > 59) return null;
+    const t = +mv * 60 + (+sv || 0);
+    return t >= 1200 && t <= 7200 ? t : null;
+  }
+  // The screen as you left it last time, with your saved 10K time. ui.free holds every field as typed.
+  function freeDefaults() {
+    const L = FS.last || {}, str = (v, d) => (typeof v === "string" && v.length <= 12 ? v : d), t = FS.t10;
+    return { type: FREE_TYPES.some((x) => x[0] === L.type) ? L.type : "easy", km: str(L.km, "5"), race: str(L.race, "5k"), raceKm: str(L.raceKm, "5"),
+             reps: str(L.reps, "6"), by: L.by === "time" ? "time" : "dist", repM: str(L.repM, "800"), repT: str(L.repT, "3:00"), rec: str(L.rec, "1:30"),
+             min: String(Math.floor(t / 60)), sec: pad(t % 60) };
+  }
+  function freeKeep() {
+    const F = ui.free; if (!F) return;
+    FS.last = { type: F.type, km: F.km, race: F.race, raceKm: F.raceKm, reps: F.reps, by: F.by, repM: F.repM, repT: F.repT, rec: F.rec };
+    const t = freeT10(F); if (t) FS.t10 = t;
+    saveFree();
+  }
+  // Which race a typed distance is (5, 10, 21.1, 42.2 km), or "other"
+  function raceMatch(v) {
+    const km = numIn(v);
+    if (!(km > 0)) return "other";
+    const pk = FREE_RACE.find((x) => Math.abs(km - x[2] / 1000) < 0.06);
+    return pk ? pk[0] : "other";
+  }
+  // What's set up on the screen: { err, at: the field to fix } or { t10, Z: paces, int, plan, name, est: finish (s), dist (m), pred: race prediction (s) }
+  function freeBuild(F) {
+    const t10 = freeT10(F);
+    if (!t10) return { err: "Enter your 10K time as minutes and seconds, like 40 : 45.", at: "fMin" };
+    const Z = freePaces(t10), type = F.type, w = planWeek(), free = { v: 1, type: type, t10: t10 };
+    const fail = (err, at) => ({ err: err, at: at, t10: t10, Z: Z });
+    const easyRange = fmtPace(Z.easy.lo) + "–" + fmtPace(Z.easy.hi);
+    if (type === "intervals") {
+      const reps = /^\d{1,2}$/.test(String(F.reps).trim()) ? +F.reps : NaN;
+      if (!(reps >= 1 && reps <= 30)) return fail("Enter how many reps, from 1 to 30.", "fReps");
+      const byTime = F.by === "time", work = byTime ? durIn(F.repT) : repM(F.repM);
+      if (byTime && !(work >= 15 && work <= 1800)) return fail("Enter the rep time in minutes and seconds, like 3:00 (15 s to 30 min).", "fRepT");
+      if (!byTime && !(work >= 100 && work <= 10000)) return fail("Enter the rep length in metres, like 800 (100 m to 10 km).", "fRepM");
+      const rest = durIn(F.rec);
+      if (!(rest >= 15 && rest <= 600)) return fail("Enter the jog recovery in minutes and seconds, like 1:30 (15 s to 10 min).", "fRec");
+      const z = { name: "interval pace", target: Z.intervals.target, band: fmtPace(Z.intervals.lo) + "–" + fmtPace(Z.intervals.hi) };
+      const p = { w: w, reps: reps, kind: byTime ? "time" : "dist", work: work, rest: rest, zone: "intervals", z: z, ez: { lo: Z.easy.lo, hi: Z.easy.hi, pace: Z.easy.target } };
+      const name = "Intervals " + reps + " × " + fmtWork(p);
+      free.name = name; free.target = z.target;
+      p.free = free; p.title = "Free run · " + name;
+      return { t10: t10, Z: Z, int: true, plan: p, name: name, est: iEst(p), dist: iTurnPlan(p).total };
+    }
+    let total, name;
+    if (type === "race") {
+      const pk = FREE_RACE.find((x) => x[0] === F.race), km = pk ? pk[2] / 1000 : numIn(F.raceKm);
+      if (!(km >= 1 && km <= 100)) return fail("Enter the race distance in km, like 7.5 (1 to 100 km).", "fRaceKm");
+      total = pk ? pk[2] : Math.round(km * 1000);
+      name = "Race " + (pk ? pk[3] : kmName(total));
+    } else {
+      const km = numIn(F.km), min = type === "easy" ? 1 : 3;
+      if (!(km >= min && km <= 100)) return fail(type === "easy" ? "Enter the distance in km, like 6.5 (1 to 100 km)." :
+        capFirst(type) + " needs at least 3 km: a warm-up, the " + type + " and a warm-down. Enter 3 to 100 km.", "fKm");
+      total = Math.round(km * 1000);
+      name = capFirst(type) + " " + kmName(total);
+    }
+    // Blocks, with the same fields as the plan's (see SEG); enter: what's said as the block starts outdoors
+    const easySeg = (label, dist, more) => Object.assign({ key: "easy", label: label, mode: "fast", lo: Z.easy.lo, hi: Z.easy.hi, pace: Z.easy.target,
+      desc: "easy, " + easyRange + "/km", phase: "idle", quarter: true, dist: dist }, more || {});
+    let list, intro, pred = null;
+    if (type === "easy") {
+      list = [easySeg("Easy", total)];
+      intro = "Start run. " + spokenDist(total) + ". Easy pace, " + spokenPace(Z.easy.lo) + " to " + spokenPace(Z.easy.hi) + ".";
+    } else if (type === "tempo" || type === "threshold") {
+      // Warm-up and warm-down counted in the total: 1.5 km each, or 1 km each under 6 km. The block in between is judged
+      // like the plan's race-pace blocks: target ± your on-pace window, a pace call every 500 m.
+      const zz = Z[type], wu = total >= 6000 ? 1500 : 1000, main = total - 2 * wu, Word = capFirst(type);
+      list = [easySeg("Warm-up", wu),
+        { key: type, label: Word, tmName: Word, mode: "target", target: zz.target, pace: zz.target, half: main > 1000,
+          desc: type + ", " + fmtPace(zz.lo) + "–" + fmtPace(zz.hi) + "/km", phase: "work", dist: main,
+          enter: Word + " now: " + spokenDist(main) + " at " + spokenPace(zz.target) + "." },
+        easySeg("Warm-down", wu, { tmName: "Warm-down", tmFor: "for the warm-down", enter: "Warm-down: " + spokenDist(wu) + " easy." })];
+      intro = "Start run. " + spokenDist(total) + ". Warm up: " + spokenDist(wu) + " easy, then " + spokenDist(main) + " at " + type + ".";
+    } else {
+      // Race: even pace at the predicted time, the first km held back 2 s/km like the plan's race (4:06–4:08 there)
+      pred = riegel(t10, total);
+      const rp = Math.round(pred / (total / 1000)), hold = (dist) => ({ key: "hold", label: "Race pace", mode: "target", target: rp, pace: rp,
+        desc: "race pace, " + fmtPace(rp) + "/km, run even", phase: "work", dist: dist, enter: "Lock in at race pace, " + spokenPace(rp) + ". Run even." });
+      if (total >= 2000) {
+        list = [{ key: "first", label: "First km", mode: "target", target: rp + 2, pace: rp + 2, desc: fmtPace(rp + 1) + "–" + fmtPace(rp + 3) + "/km, hold back", phase: "work", dist: 1000 }, hold(total - 1000)];
+        intro = "Race start. " + spokenDist(total) + ". First kilometre at " + spokenPace(rp + 1) + " to " + spokenPace(rp + 3) + ". Hold back.";
+      } else {
+        list = [hold(total)];
+        intro = "Race start. " + spokenDist(total) + " at " + spokenPace(rp) + ". Run even.";
+      }
+    }
+    let pos = 0;
+    const segs = list.map((s) => { const o = Object.assign({ start: pos, end: pos + s.dist }, s); pos += s.dist; return o; });
+    free.name = name;
+    const plan = { kind: type, w: w, v: null, title: "Free run · " + name, segs: segs, total: pos, strides: null, free: free, intro: intro };
+    return { t10: t10, Z: Z, int: false, plan: plan, name: name, est: pred != null ? pred : contEst(plan), dist: total, pred: pred };
+  }
+  const freeOnPace = (target, tol) => fmtPace(target - tol) + "–" + fmtPace(target + tol) + "/km";
+  // The session card: the breakdown, target paces and estimated finish (outdoors), or speeds (treadmill)
+  function freeCardHtml(x, tm, tol) {
+    if (x.err) return '<p class="err" role="alert">' + esc(x.err) + "</p>";
+    const p = x.plan;
+    const fin = (t, tail) => '<p class="total f-finish">Estimated finish <strong>' + fmtClock(t * 1000) + "</strong>" + tail + "</p>";
+    if (tm) {
+      if (x.int) return tmSetupHtml("intervals", p, fin(tmIntEst(p), ", about " + fmtKm(tmIntDist(p)) + " with warm-up and warm-down, at these speeds."));
+      return tmSetupHtml("cont", p, fin(tmCont(p).total, " at these speeds" + (x.pred != null ? " (your 10K time predicts " + fmtClock(x.pred * 1000) + ")." : ".")));
+    }
+    if (x.int) return intSetupHtml(p, tol, fin(x.est, ", about " + fmtKm(x.dist) + " with warm-up and warm-down."));
+    const main = p.segs.find((s) => s.phase === "work");
+    let sub;
+    if (p.kind === "easy") sub = "All at easy pace. A call every km with your split and average pace, and a pace check every 250 m that speaks only when you're outside " + fmtPace(p.segs[0].lo) + "–" + fmtPace(p.segs[0].hi) + "/km.";
+    else if (p.kind === "race") sub = "Even pace at " + fmtPace(p.segs[p.segs.length - 1].target) + "/km" + (p.segs.length > 1 ? ", with the first km held back slightly" : "") +
+      ". A call every km with your split, average and pace check (on pace means " + freeOnPace(p.segs[p.segs.length - 1].target, tol) + ").";
+    else sub = "The warm-up and warm-down count in the " + kmName(p.total) + ". The " + p.kind + " block is judged on your on-pace window: " + freeOnPace(main.target, tol) +
+      (main.half ? ", with a pace call every 500 m" : "") + ". A call every km, and 200 m before the " + p.kind + " starts.";
+    const mid = p.total >= 2000 ? (p.kind === "race" ? " A halfway call with your time, average and projected finish." : " A halfway call with your time and average.") : "";
+    return '<h2 class="session-name">' + esc(x.name) + '</h2><p class="session-sub">' + esc(sub + mid + " Distance left in the last quarter.") + "</p>" + contSteps(p) +
+      fin(x.est, p.kind === "race" ? ", the time your 10K predicts (" + fmtPace(x.est / (p.total / 1000)) + "/km)." : " at the target paces.");
+  }
+  const freeBtn = (f, v, label, on) => '<button type="button" data-act="f-pick" data-f="' + f + '" data-v="' + esc(v) + '" aria-pressed="' + !!on + '">' + label + "</button>";
+  // Whether a quick pick matches what's typed
+  function freeOn(F, f, v) {
+    if (f === "type" || f === "by" || f === "race") return F[f] === v;
+    if (f === "km" || f === "reps") return numIn(F[f]) === +v;
+    if (f === "repM") return repM(F.repM) === +v;
+    if (f === "repT" || f === "rec") return durIn(F[f]) === +v;
+    return false;
+  }
+  const freeIn = (id, label, val, unit, mode, ph) => '<div class="f-in"><label for="' + id + '">' + label + '</label><input id="' + id + '" type="text" inputmode="' + (mode || "decimal") +
+    '" autocomplete="off" enterkeyhint="done" value="' + esc(val) + '"' + (ph ? ' placeholder="' + ph + '"' : "") + '><span class="unit">' + unit + "</span></div>";
+  function freeDistHtml(F) {
+    const seg = (lbl, id, btns) => '<div class="field"><span class="label" id="' + id + '">' + lbl + '</span><div class="seg" role="group" aria-labelledby="' + id + '">' + btns.join("") + "</div>";
+    if (F.type === "race") return seg("Race", "fRaceLbl", FREE_RACE.map((x) => freeBtn("race", x[0], x[1], freeOn(F, "race", x[0])))) + freeIn("fRaceKm", "Or any distance", F.raceKm, "km") + "</div>";
+    if (F.type !== "intervals") return seg("Distance (km)", "fKmLbl", FREE_KM.map((k) => freeBtn("km", String(k), String(k), freeOn(F, "km", k)))) + freeIn("fKm", "Or type any distance", F.km, "km") + "</div>";
+    const t = F.by === "time";
+    return seg("Reps", "fRepsLbl", FREE_REPS.map((n) => freeBtn("reps", String(n), String(n), freeOn(F, "reps", n)))) + freeIn("fReps", "Or type", F.reps, "reps", "numeric") + "</div>" +
+      seg("Rep length", "fByLbl", [freeBtn("by", "dist", "Distance", !t), freeBtn("by", "time", "Time", t)]) +
+      (t ? '<div class="seg" role="group" aria-label="Rep time">' + FREE_REP_T.map((x) => freeBtn("repT", String(x[0]), x[1], freeOn(F, "repT", x[0]))).join("") + "</div>" + freeIn("fRepT", "Or type, like 1:30", F.repT, "min", "text", "3:00")
+        : '<div class="seg" role="group" aria-label="Rep distance">' + FREE_REP_M.map((x) => freeBtn("repM", String(x[0]), x[1], freeOn(F, "repM", x[0]))).join("") + "</div>" + freeIn("fRepM", "Or type", F.repM, "m", "numeric")) + "</div>" +
+      seg("Jog recovery", "fRecLbl", FREE_REC.map((x) => freeBtn("rec", String(x[0]), x[1], freeOn(F, "rec", x[0])))) + freeIn("fRec", "Or type, like 1:15", F.rec, "min", "text", "1:30") + "</div>";
+  }
+  function freeT10Note(F) {
+    const t = freeT10(F);
+    if (!t) return "Enter minutes and seconds, like 40 : 45.";
+    const Z = freePaces(t), r = (z) => fmtPace(z.lo) + "–" + fmtPace(z.hi);
+    return "10K pace " + fmtPaceHalf(Z.P) + "/km. Easy " + r(Z.easy) + ", tempo " + r(Z.tempo) + ", threshold " + r(Z.threshold) + ", intervals " + r(Z.intervals) + ". Saved for next time.";
+  }
+  function renderFree() {
+    document.body.setAttribute("data-phase", "idle");
+    // Re-drawing over itself (after a pick) keeps your place on the page
+    const prev = app.querySelector('.view.scroll[aria-labelledby="freeTitle"]'), keepTop = prev ? prev.scrollTop : 0;
+    const F = ui.free, tm = ui.rEnv === "treadmill", gs = gpsSummary(), tol = RS.tol, x = freeBuild(F), t10 = freeT10(F);
+    let h = '<section class="view scroll free-form" aria-labelledby="freeTitle">' + backLink();
+    h += '<header><p class="label">Sub-41 v2 · outside the plan</p><h1 class="title" id="freeTitle">Free run</h1><p class="lede">A one-off run. It goes in your activities and Recent runs, but doesn\'t tick off any plan session.</p></header>';
+    h += '<div class="field"><span class="label" id="fTypeLbl">Type</span><div class="pick" role="group" aria-labelledby="fTypeLbl">' + FREE_TYPES.map(([k, l]) => freeBtn("type", k, l, F.type === k)).join("") + "</div></div>";
+    h += freeDistHtml(F);
+    // Your 10K time: every pace comes from it
+    h += '<div class="panel" role="group" aria-labelledby="fT10Lbl"><p class="status" id="fT10Lbl">Your current 10K time</p>' +
+      '<span class="tm-in f-t10"><input id="fMin" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="Minutes" value="' + esc(F.min) + '"><span>:</span>' +
+      '<input id="fSec" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="Seconds" value="' + esc(F.sec) + '"></span>' +
+      '<p class="status-note" id="fT10Note">' + esc(freeT10Note(F)) + "</p>" +
+      '<button type="button" class="link-btn f-goal" id="fGoal" data-act="f-goal"' + (t10 === T10_GOAL ? " hidden" : "") + ">Use the plan goal, 40:45</button></div>";
+    h += '<div class="field"><span class="label" id="fEnvLbl">Where</span><div class="seg" role="group" aria-labelledby="fEnvLbl">' +
+      [["outdoor", "Outdoor"], ["treadmill", "Treadmill"]].map(([e, l]) => '<button type="button" data-act="renv" data-e="' + e + '" aria-pressed="' + ((tm ? "treadmill" : "outdoor") === e) + '">' + (e === "treadmill" ? TM_ICON : "") + l + "</button>").join("") + "</div></div>";
+    h += '<div class="session" id="freeCard">' + freeCardHtml(x, tm, tol) + "</div>";
+    if (tm) h += '<div class="panel"><p class="status">' + TM_ICON + "Before you start</p><p class=\"status-note\">" + esc(TM_TIP) + " Start the belt at the first speed when you tap Start. No GPS is used indoors.</p></div>";
+    else h += '<div class="panel"><div class="panel-row"><div><p class="status" id="gpsStatus"><span class="dot ' + gs.cls + '"></span>' + esc(gs.text) + '</p><p class="status-note" id="gpsNote">' + esc(gs.note) +
+      '</p></div><button type="button" class="btn small" id="gpsBtn" data-act="gps"' + (gps.state !== "off" && gps.state !== "denied" ? " hidden" : "") + ">Check GPS</button></div></div>";
+    h += '<div class="panel"><div class="panel-row"><div><p class="status">Voice cues</p><p class="status-note">Through your headphones or the phone speaker. Test the volume before you go.</p></div>' +
+      '<button type="button" class="btn small" data-act="test-voice-run">Test voice</button></div></div>';
+    if (F.type !== "easy" && !tm) h += '<div class="field"><span class="label" id="tolLbl">On-pace window</span><div class="seg" role="group" aria-labelledby="tolLbl">' +
+      [3, 5, 8].map((v) => '<button type="button" data-act="tol" data-tol="' + v + '" aria-pressed="' + (tol === v) + '">±' + v + " s/km</button>").join("") + "</div></div>";
+    h += '<p class="fine">Keep this page open with the screen on for the whole run. If the screen locks, the timer, voice and GPS stop.</p>';
+    h += '<div class="sticky-bar">' + (wakeWontWork() ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(WAKE_WARN) + "</p>" : "") +
+      '<button type="button" class="btn primary wide" id="fStart" data-act="f-start"' + (x.err ? " disabled" : "") + ">Start " + (tm ? "treadmill " : "") + "free run</button></div></section>";
+    app.innerHTML = h;
+    if (keepTop) { const v = app.querySelector(".view.scroll"); if (v) v.scrollTop = keepTop; }
+  }
+  // While you type: the card, the quick picks, the 10K note and Start follow, without re-drawing the fields you're typing in
+  function freePaint() {
+    const F = ui.free; if (!F || ui.view !== "freeSetup") return;
+    const x = freeBuild(F), card = $("freeCard"), st = $("fStart"), note = $("fT10Note"), goal = $("fGoal");
+    if (card) card.innerHTML = freeCardHtml(x, ui.rEnv === "treadmill", RS.tol);
+    if (st) st.disabled = !!x.err;
+    if (note) note.textContent = freeT10Note(F);
+    if (goal) goal.hidden = freeT10(F) === T10_GOAL;
+    app.querySelectorAll('[data-act="f-pick"]').forEach((b) => b.setAttribute("aria-pressed", String(freeOn(F, b.getAttribute("data-f"), b.getAttribute("data-v")))));
+  }
+  function freeOpen() {
+    ui.free = freeDefaults(); ui.view = "freeSetup"; ui.rEnv = "outdoor"; // Outdoor is the default, as for plan runs
+    ui.lastLift = null; ui.liftFrom = null; ui.copyText = null;
+    startGps(); render();
+    const v = app.querySelector(".view"); if (v) v.scrollTop = 0;
+  }
+  function freeSet(f, v) {
+    const F = ui.free; if (!F) return;
+    if (f === "race") { F.race = v; const pk = FREE_RACE.find((x) => x[0] === v); if (pk) F.raceKm = String(+(pk[2] / 1000).toFixed(1)); }
+    else if (f === "repT" || f === "rec") F[f] = fmtClock(+v * 1000);
+    else if (["type", "by", "km", "reps", "repM"].includes(f)) F[f] = v;
+    freeKeep(); render();
+  }
+  function freeStart() {
+    const F = ui.free; if (!F) return;
+    const x = freeBuild(F);
+    if (x.err) { freePaint(); const i = x.at && $(x.at); if (i) i.focus(); return; }
+    freeKeep();
+    const tm = ui.rEnv === "treadmill";
+    runBegin(tm, () => { if (x.int) iStart(x.plan.w, tm, x.plan); else cStart(x.plan, tm); });
+  }
+
   // ----- Live run -----
   function renderRun() {
     if (R.tm) return renderTmRun();
@@ -3932,7 +4237,7 @@ void main(){
     document.body.setAttribute("data-phase", sg.phase === "work" ? "work" : "idle");
     document.body.classList.toggle("is-paused", R.paused);
     const segs = R.segs.map((s, k) => '<span class="' + (s.phase === "work" ? "w " : "") + (k < R.segIdx ? "done" : k === R.segIdx ? "now" : "") + '" style="flex:' + (s.dist / R.total).toFixed(4) + '"></span>').join("");
-    let h = '<section class="view run" aria-label="Run"><header class="run-top"><span class="run-title">Week ' + R.w + " · " + esc(R.title) + '</span><span class="meta" id="totalClock"></span></header>';
+    let h = '<section class="view run" aria-label="Run"><header class="run-top"><span class="run-title">' + (R.free ? "" : "Week " + R.w + " · ") + esc(R.title) + '</span><span class="meta" id="totalClock"></span></header>';
     h += '<div class="segs" aria-hidden="true">' + segs + '</div><p class="banner" id="banner" hidden></p>';
     h += '<div class="stage"><div class="stage-inner"><h1 class="phase-name">' + esc(sg.label + (R.segs.filter((s) => s.key === sg.key).length > 1 && sg.key !== "easy" ? " " + (R.segs.filter((s, i) => s.key === sg.key && i <= R.segIdx).length) + " of " + R.segs.filter((s) => s.key === sg.key).length : "")) + "</h1>";
     h += '<p class="phase-sub" id="phaseSub"></p>';
@@ -3940,7 +4245,7 @@ void main(){
     h += '<div class="pace-row"><div class="pace-box"><span class="label">Live pace</span><span class="pace-val" id="livePace">–</span></div>' +
       '<div class="pace-box"><span class="label">Average</span><span class="pace-val" id="avgPace">–</span></div></div>';
     h += '<div class="call" id="call" hidden><span class="call-word" id="callWord"></span><span class="call-meta" id="callMeta"></span></div>';
-    h += '<p class="next">' + (nx ? "Next: " + esc(nx.label.toLowerCase()) + " <span>· " + fmtKm(nx.dist) + ", " + esc(nx.desc) + "</span>" : R.segs.length === 1 ? "Keep it easy all the way" : "Last stretch to the finish") + "</p></div></div>";
+    h += '<p class="next">' + (nx ? "Next: " + esc(nx.label.toLowerCase()) + " <span>· " + fmtKm(nx.dist) + ", " + esc(nx.desc) + "</span>" : R.segs.length === 1 ? (sg.key === "easy" ? "Keep it easy all the way" : "Even pace all the way") : "Last stretch to the finish") + "</p></div></div>";
     h += runControls(false);
     h += "</section>";
     app.innerHTML = h;
@@ -3964,19 +4269,19 @@ void main(){
     return "Interval " + ph.n + " of " + R.plan.reps;
   }
   function iNextText(i) {
-    const nx = R.phases[i + 1], z = ZONES[R.plan.zone];
+    const nx = R.phases[i + 1], z = zoneOf(R.plan);
     if (!nx) return "Then you're done.";
     if (nx.type === "work") return "Next: interval " + nx.n + " <span>· " + esc(fmtWork(R.plan)) + " at " + fmtPace(z.target) + "/km</span>";
     if (nx.type === "rest") return "Then rest " + nx.n + " <span>· " + (nx.dur >= 120 && nx.dur % 60 === 0 ? nx.dur / 60 + " min" : nx.dur + " s") + " jog</span>";
     return "Then warm-down <span>· 8 min easy</span>";
   }
   function renderIntervals() {
-    const ph = R.phases[R.i], z = ZONES[R.plan.zone], tol = RS.tol;
+    const ph = R.phases[R.i], z = zoneOf(R.plan), tol = RS.tol;
     document.body.setAttribute("data-phase", ph.type === "work" ? "work" : ph.type === "rest" ? "rest" : "idle");
     document.body.classList.toggle("is-paused", R.paused);
     const total = R.phases.reduce((a, p) => a + phaseSecs(p), 0);
     const segs = R.phases.map((p, k) => '<span class="' + (p.type === "work" ? "w " : "") + (k < R.i ? "done" : k === R.i ? "now" : "") + '" style="flex:' + (phaseSecs(p) / total).toFixed(4) + '"></span>').join("");
-    let h = '<section class="view run" aria-label="Interval run"><header class="run-top"><span class="run-title">Week ' + R.w + " · " + esc(R.plan.reps + " × " + fmtWork(R.plan)) + '</span><span class="meta" id="totalClock"></span></header>';
+    let h = '<section class="view run" aria-label="Interval run"><header class="run-top"><span class="run-title">' + (R.free ? esc(R.title) : "Week " + R.w + " · " + esc(R.plan.reps + " × " + fmtWork(R.plan))) + '</span><span class="meta" id="totalClock"></span></header>';
     h += '<div class="segs" aria-hidden="true">' + segs + '</div><p class="banner" id="banner" hidden></p>';
     h += '<div class="stage"><div class="stage-inner"><h1 class="phase-name">' + esc(phaseTitle(ph)) + '</h1><p class="phase-sub" id="phaseSub"></p>';
     h += '<div class="count" id="big" aria-hidden="true"></div><div class="bar" aria-hidden="true"><div id="barFill"></div></div><p class="detail" id="detail"></p>';
@@ -4010,7 +4315,7 @@ void main(){
       const same = R.segs.filter((q) => q.key === sg.key);
       title = R.title; name = sg.label + (same.length > 1 && sg.key !== "easy" ? " " + R.segs.filter((q, i) => q.key === sg.key && i <= R.segIdx).length + " of " + same.length : "");
     }
-    let h = '<section class="view run" aria-label="Treadmill run"><header class="run-top"><span class="run-title">' + TM_ICON + "Week " + R.w + " · " + esc(title) + '</span><span class="meta" id="totalClock"></span></header>';
+    let h = '<section class="view run" aria-label="Treadmill run"><header class="run-top"><span class="run-title">' + TM_ICON + (R.free ? esc(R.title) : "Week " + R.w + " · " + esc(title)) + '</span><span class="meta" id="totalClock"></span></header>';
     h += '<div class="segs" aria-hidden="true">' + segs + '</div><p class="banner" id="banner" hidden></p>';
     h += '<div class="stage"><div class="stage-inner"><h1 class="phase-name">' + esc(name) + '</h1><p class="phase-sub" id="phaseSub"></p>';
     h += '<div class="tm-speed" id="tmBox" role="status"><span class="label" id="tmLbl">Treadmill speed</span><span class="tm-kmh"><span id="tmKmh">–</span><small>km/h</small></span><span class="tm-note" id="tmNote"></span></div>';
@@ -4087,7 +4392,7 @@ void main(){
       $s("tmKmh", fmtKmh(soon ? now.next.kmh : now.kmh));
       let note = "";
       if (soon) note = now.next.what;
-      else if (int) { const ph = R.phases[R.i]; note = now.stride >= 0 ? "Stride" : ph.type === "work" ? fmtPace(3600 / ph.kmh) + "/km" : ph.type === "rest" ? "Recovery jog" : "Easy, " + tmRangeText(tmEasy()); }
+      else if (int) { const ph = R.phases[R.i]; note = now.stride >= 0 ? "Stride" : ph.type === "work" ? fmtPace(3600 / ph.kmh) + "/km" : ph.type === "rest" ? "Recovery jog" : "Easy, " + tmRangeText(tmEasy(R.plan)); }
       else { const sp = tmSeg(R.segs[R.segIdx]); note = now.stride >= 0 ? "Stride" : sp.lo != null ? tmRangeText(sp) : fmtPace(sp.pace) + "/km"; }
       $s("tmNote", note);
     }
@@ -4120,12 +4425,12 @@ void main(){
         const left = Math.max(0, ph.dist - (R.cur ? R.cur.dist : 0));
         bigHtml = Math.round(left) + "<small>m to go</small>";
         frac = R.cur ? R.cur.dist / ph.dist : 0;
-        subText = fmtWork(R.plan) + " at " + fmtPace(ZONES[R.plan.zone].target) + "/km";
+        subText = fmtWork(R.plan) + " at " + fmtPace(zoneOf(R.plan).target) + "/km";
         detText = gpsHealthy(t) ? fmtClock(el) + " elapsed · target " + fmtClock(ph.est * 1000) : "No GPS: this rep ends at " + fmtClock(ph.est * 1000);
       } else {
         bigHtml = fmtClock(ph.dur * 1000 - el);
         frac = el / (ph.dur * 1000);
-        if (ph.type === "work") { subText = fmtWork(R.plan) + " at " + fmtPace(ZONES[R.plan.zone].target) + "/km"; detText = R.cur ? fmtDist(R.cur.dist) + " so far" : ""; }
+        if (ph.type === "work") { subText = fmtWork(R.plan) + " at " + fmtPace(zoneOf(R.plan).target) + "/km"; detText = R.cur ? fmtDist(R.cur.dist) + " so far" : ""; }
         else if (ph.type === "warmup") {
           const s = el / 1000, k = STRIDES.findIndex((x) => s < x + STRIDE_LEN);
           if (k === -1) subText = "Easy. Interval 1 is next.";
@@ -4214,7 +4519,7 @@ void main(){
   // First and second half (v2, from the halfway call). Runs saved before it have no r.mid, so no line.
   function halfLine(r) {
     const h = r && r.mid;
-    if (!h || !(h.t > 0) || runKind(r) === "intervals") return "";
+    if (!h || !(h.t > 0) || isInt(r)) return "";
     let s = "First half " + fmtClock(h.t * 1000);
     if (r.complete && r.dur > h.t) {
       const t2 = r.dur - h.t, d = t2 - h.t;
@@ -4223,10 +4528,12 @@ void main(){
     return s;
   }
   function runSummaryText(r) {
-    const lines = ["Sub-41 " + (runKind(r) === "intervals" ? "intervals" : runKind(r) + " run") + " (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): week " + r.w + ", " + r.title + ", " + fmtDay(r.date)];
+    const lines = [isFree(r) ? "Sub-41 free run (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): " + r.free.name + ", " + fmtDay(r.date) :
+      "Sub-41 " + (isInt(r) ? "intervals" : runKind(r) + " run") + " (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): week " + r.w + ", " + r.title + ", " + fmtDay(r.date)];
+    if (isFree(r) && r.free.t10) lines.push("Paces from a 10K time of " + fmtClock(r.free.t10 * 1000));
     if (isManual(r)) { lines.push(fmtDist(r.dist) + " in " + fmtClock(r.dur * 1000) + (r.avg ? ", average " + fmtPace(r.avg) + "/km" : ""), "Logged outside the app"); return lines.join("\n"); }
     if (isTm(r)) return tmSummaryLines(r, lines).join("\n");
-    if (runKind(r) === "intervals") {
+    if (isInt(r)) {
       lines.push("Total " + fmtClock(r.dur * 1000) + ", " + fmtDist(r.dist));
       if (r.turn) lines.push("Turned round at " + fmtDist(r.turn.d) + ", " + fmtClock(r.turn.t * 1000));
       repsOf(r).forEach((x) => lines.push("Interval " + x.n + ": " + fmtDist(x.dist) + " in " + fmtClock(x.time * 1000) + " (" + fmtPace(x.pace) + "/km)" + (splitsOf(x).length ? ", splits " + splitsOf(x).map(fmtPace).join(", ") : "")));
@@ -4274,7 +4581,7 @@ void main(){
     r.dist = r.tm.ask && dv === (r.tm.est / 1000).toFixed(2) ? r.tm.est : Math.round(km * 1000);
     r.tm.dist = r.dist;
     if (time) { r.dur = time; r.tm.time = time; } else { r.dur = r.tm.app != null ? r.tm.app : r.dur; delete r.tm.time; }
-    if (runKind(r) !== "intervals") r.avg = r.dist >= 100 ? r.dur / (r.dist / 1000) : null;
+    if (!isInt(r)) r.avg = r.dist >= 100 ? r.dur / (r.dist / 1000) : null;
     delete r.tm.ask;
     saveRuns();
     ui.tmEdit = false; ui.copyText = null;
@@ -4286,7 +4593,7 @@ void main(){
     const est = !!(r.tm && r.tm.ask), dist = (est ? "~" : "") + fmtDist(r.dist);
     let stats = "", detail = "";
     const speeds = (r.tm && Array.isArray(r.tm.speeds) ? r.tm.speeds : []).map((x) => esc(String(x[0]).toLowerCase()) + " " + fmtKmh(x[1])).join(", ");
-    if (runKind(r) === "intervals") {
+    if (isInt(r)) {
       const work = repsOf(r).find((x) => x.kmh);
       stats = "<p>" + fmtClock(r.dur * 1000) + " · <strong>" + esc(dist) + "</strong>" + (work ? " · intervals at <strong>" + fmtKmh(work.kmh) + " km/h</strong> (~" + fmtPace(3600 / work.kmh) + "/km)" : "") + "</p>";
       detail = '<ul class="reps">';
@@ -4306,7 +4613,7 @@ void main(){
   function tmSummaryLines(r, lines) {
     const est = !!(r.tm && r.tm.ask), dist = est ? "~" + fmtDist(r.dist) + " (estimated)" : fmtDist(r.dist) + " (from the treadmill)";
     const speeds = (r.tm && Array.isArray(r.tm.speeds) ? r.tm.speeds : []).map((x) => String(x[0]).toLowerCase() + " " + fmtKmh(x[1]) + " km/h").join(", ");
-    if (runKind(r) === "intervals") {
+    if (isInt(r)) {
       lines.push("Total " + fmtClock(r.dur * 1000) + ", " + dist);
       if (speeds) lines.push("Speeds: " + speeds);
       repsOf(r).forEach((x) => lines.push("Interval " + x.n + (x.skipped ? " (skipped)" : "") + ": ~" + fmtDist(x.dist) + " in " + fmtClock(x.time * 1000) + (x.kmh ? " at " + fmtKmh(x.kmh) + " km/h (~" + fmtPace(3600 / x.kmh) + "/km)" : "")));
@@ -4327,15 +4634,15 @@ void main(){
     let h = '<section class="view done" aria-labelledby="doneTitle">' + (past ? '<button type="button" class="link-btn back" data-act="back-runs">‹ Runs</button>' :
       acts ? '<button type="button" class="link-btn back" data-act="back-acts">‹ Activities</button>' : "") +
       '<h1 class="done-title" id="doneTitle">' + (r.complete ? "Done." : "Saved.") + "</h1>";
-    h += '<p class="done-meta">' + (past || acts ? esc(fmtDay(r.date)) + " · " : "") + "Week " + r.w + " · " + esc(r.title) + " · " + envHtml(r) + "</p>";
+    h += '<p class="done-meta">' + (past || acts ? esc(fmtDay(r.date)) + " · " : "") + (isFree(r) ? "" : "Week " + r.w + " · ") + esc(r.title) + " · " + envHtml(r) + "</p>";
     const man = isManual(r); // Mark done (v2): logged outside the app, so just its distance, time and average
     if (isTm(r) && !man) h += tmEnterHtml(r);
     let stats = "", detail = "";
     if (man) stats = "<p><strong>" + esc(fmtDist(r.dist)) + "</strong> in <strong>" + fmtClock(r.dur * 1000) + "</strong>" + (r.avg ? " · average <strong>" + fmtPace(r.avg) + "/km</strong>" : "") + "</p>";
     else if (isTm(r)) { const x = tmDoneParts(r); stats = x.stats; detail = x.detail; }
-    else if (runKind(r) === "intervals") {
+    else if (isInt(r)) {
       let t = 0, d = 0; repsOf(r).forEach((x) => { if (x.dist >= 50) { t += x.time; d += x.dist; } });
-      const z = ZONES[r.zone];
+      const z = isFree(r) ? (r.free.target ? { target: r.free.target } : null) : ZONES[r.zone];
       stats = "<p>" + fmtClock(r.dur * 1000) + " · " + esc(fmtDist(r.dist)) + (d ? " · average interval pace <strong>" + fmtPace(t / (d / 1000)) + "/km</strong>" + (z ? ", target " + fmtPace(z.target) + "/km" : "") : "") + "</p>";
       if (r.turn) stats += '<p class="half-line">Turned round at ' + esc(fmtDist(r.turn.d)) + ", " + fmtClock(r.turn.t * 1000) + "</p>";
       detail = '<ul class="reps">';
@@ -4355,7 +4662,7 @@ void main(){
       const g = routeGeoFor(route);
       h += '<section class="route" aria-label="Map of your route"><div class="route-map" id="routeMap"></div>' + routeLegend(g) +
         '<p class="route-note" id="routeNote"' + (MV.note ? "" : " hidden") + ">" + (MV.note || "") + "</p>" +
-        '<p class="fine">Tap ' + (runKind(r) === "intervals" ? "an interval" : "a km") + " below to show it on the map. Pinch to zoom; move the map with two fingers.</p></section>";
+        '<p class="fine">Tap ' + (isInt(r) ? "an interval" : "a km") + " below to show it on the map. Pinch to zoom; move the map with two fingers.</p></section>";
     } else h += '<p class="fine">' + (man ? "Logged outside the app, so there are no splits or map." : isTm(r) ? "Treadmill run: no GPS indoors, so there is no map or GPX." : "No GPS route was recorded for this run, so there is no map.") + "</p>";
     h += detail;
     h += '<div class="done-actions"><button type="button" class="btn" data-act="copy-run">Copy summary</button>';
@@ -5329,6 +5636,11 @@ void main(){
         ui.rWeek = b.getAttribute("data-w") ? +b.getAttribute("data-w") : null; ui.lastLift = null; ui.liftFrom = null; ui.copyText = null;
         startGps(); render(); break;
       }
+      // free run (v2)
+      case "go-free": freeOpen(); break;
+      case "f-pick": freeSet(b.getAttribute("data-f"), b.getAttribute("data-v")); break;
+      case "f-goal": if (ui.free) { ui.free.min = String(Math.floor(T10_GOAL / 60)); ui.free.sec = pad(T10_GOAL % 60); freeKeep(); render(); } break;
+      case "f-start": freeStart(); break;
       case "go-lift": ui.view = "liftSetup"; ui.sType = b.getAttribute("data-s") || null; ui.preview = null; render(); break;
       // rearranging the week
       case "wk-edit": {
@@ -5412,6 +5724,14 @@ void main(){
       const pc = $("logPace"); if (pc) pc.textContent = logPaceText(ui.log);
       return;
     }
+    // Free run (v2): keep the fields as typed; the card, quick picks and Start follow
+    const ff = { fKm: "km", fRaceKm: "raceKm", fReps: "reps", fRepM: "repM", fRepT: "repT", fRec: "rec", fMin: "min", fSec: "sec" }[e.target.id];
+    if (ff && ui.free) {
+      ui.free[ff] = e.target.value;
+      if (ff === "raceKm") ui.free.race = raceMatch(e.target.value);
+      freeKeep(); freePaint();
+      return;
+    }
     if (e.target.id === "kgInput" && C && SETS[C.k]) {
       C.weights[SETS[C.k].ex] = parseKg(e.target.value); saveStrength();
       const er = $("kgErr"); if (er) er.textContent = "";
@@ -5421,6 +5741,7 @@ void main(){
     if (e.target.id === "kgInput" && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^tm(Dist|Min|Sec)In$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); tmSave(); }
     if (/^log(Km|Min|Sec|Mins)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if (/^f(Km|RaceKm|Reps|RepM|RepT|Rec|Min|Sec)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
   });
   document.addEventListener("pointerdown", unlockAudio, { passive: true });
   document.addEventListener("visibilitychange", () => {
