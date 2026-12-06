@@ -48,6 +48,23 @@ A one-off run outside the plan. **Workouts → Free run**.
 
 Saved data: no names changed. Free runs are saved with the other runs, as `kind: "free"` plus a `free` field (type, name, the 10K time used). Your 10K time and the last free run you set up are under their own key, `sub41-free-v1`, and are included in backups.
 
+## Quarter calls (v2)
+
+A voice call at 25%, 50% and 75% of the main part of every run (plan and free runs), with the average pace for the main part so far: "Quarter way. Average 5 28. On pace." / "Halfway. …" / "Three quarters. …".
+
+- Main part: each interval on interval runs (rests get none); on every other run, the whole run except a free run's warm-up and warm-down. Warm-ups and warm-downs keep their calls exactly as before.
+- Distance runs and distance reps go by GPS distance (8 km: 2, 4, 6 km; 800 m: 200, 400, 600 m); time reps go by time (6 min: 1:30, 3:00, 4:30). The average is always the GPS distance since the main part started, leaving out pauses.
+- Intervals under 400 m or 90 s get the halfway call only. Under 100 m in, no average is given.
+- The on-pace word judges the average on the usual window (easy keeps 5:15–5:45; races are judged on race pace). Runs with blocks at different paces (long runs with steady, build or race-pace blocks) get the average with no word; the block calls still do the pace checks.
+- Intervals: the quarter calls replace the spoken 250 m calls (the 250 m splits are still saved and shown). No call in the last 4 s of an interval.
+- Other runs: the 50% call is the halfway call, so it keeps the distance and time, the projected finish on races and the turn-round point. Km calls and 250 m off-pace checks stay; on the same spot as one of them (or a race-pace 500 m check) it's one combined call.
+- Late calls and GPS gaps as before: on easy, long, race and free runs a missed call is said once coaching resumes ("You passed halfway 200 metres ago. …"); inside intervals it isn't said late. Quarter calls wait for strides to pass, and never cut into a block change or the start or end of an interval.
+- On screen: the latest call ("Halfway · avg 5:31/km · 23:10"), coloured by its on-pace word.
+- Treadmill: the same points by time, with the time to go and no pace ("Halfway. 12 minutes to go."); within 14 s of an interval's end (where the 10-second speed call comes) there is none.
+- Finish screen, Copy summary and Recent runs: the average at 25%, 50% and 75% for the run or each interval, plus the overall pace. Runs saved before this show as they did.
+
+Saved data: no names changed, nothing re-written. New runs add new fields only: `qs` on easy, long, race and free runs (`avg`: the three averages in s/km, `all`: the main part's overall pace, `name`: the block's name if there was a warm-up), and `q` (the three averages) on each interval. The halfway record `mid` is kept as before.
+
 ## Strength layout of 23 Nov (v2)
 
 From the updated programme (`claude/strength-programme.md`, action A8):

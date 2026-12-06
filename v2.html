@@ -489,6 +489,9 @@ body[data-phase="work"] .swap { color: var(--fg); }
 .run-row .rr-main { min-width: 0; display: flex; flex-direction: column; }
 .run-row .rr-title { font-weight: 600; }
 .run-row .rr-sub { font-size: 0.88rem; color: var(--fg-soft); font-variant-numeric: tabular-nums; }
+/* Quarter calls in Recent runs (v2). The sub line keeps the look it had as the row's last line. */
+.history .run-row .rr-sub { font-weight: 600; white-space: nowrap; }
+.history .run-row .rr-q { font-size: 0.82rem; font-weight: 400; white-space: normal; color: var(--fg-soft); font-variant-numeric: tabular-nums; }
 .run-row .rr-pace { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--fg-soft); }
 .run-row:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .history .hint { font-size: 0.9rem; color: var(--fg-soft); margin: -0.2rem 0 0.5rem; }
@@ -2218,6 +2221,42 @@ void main(){
   let R = null, rTicker = null, hiddenAt = 0;
   const SPLIT = 250, PHRASE = { fast: "Slow down", slow: "Speed up", on: "On pace" };
 
+  // ---------------------------------------------------------------------
+  // Quarter calls (v2): at 25%, 50% and 75% of the main part of every run, with the average pace for the main part so far.
+  // Intervals: each interval is a main part (rests have none). Reps under 400 m or 90 s get the halfway call only, as GPS
+  // isn't reliable over 100 m. Other runs: the whole run except a free run's warm-up and warm-down (see qcPlan).
+  // Distance runs and reps go by GPS distance, time reps by time; the average is always from the GPS distance covered
+  // since the main part started. The on-pace word judges that average on the usual window (easy keeps its band, a race is
+  // judged on race pace); runs with blocks at different paces get the average with no word. Warm-ups and warm-downs keep
+  // their calls as they were. Treadmill: the same points by time, with the time to go and no pace.
+  // ---------------------------------------------------------------------
+  const QC_F = [0.25, 0.5, 0.75], QC_WORD = ["Quarter way", "Halfway", "Three quarters"], QC_PCT = ["25%", "50%", "75%"];
+  const QC_PASSED = ["the quarter-way point", "halfway", "the three-quarter point"];
+  const QC_MIN = 100, QC_END = 4; // no average under 100 m in; no call in the last 4 s of an interval (its end call would cut it off)
+  // Which calls an interval gets: all three, or halfway only under 400 m or 90 s
+  const qcKs = (ph) => ((ph.kind === "dist" ? ph.dist < 400 : ph.dur < 90) ? [1] : [0, 1, 2]);
+  // One quarter call in an interval outdoors. avg: s/km, or null without enough GPS distance. speak: false when late or
+  // too near the end (the average is still kept for the summary).
+  function iQcCall(k, avg, speak) {
+    const rep = R.cur; if (!rep) return;
+    const v = avg != null ? judgeTarget(zoneOf(R.plan).target, avg) : null;
+    if (avg != null) rep.q[k] = Math.round(avg);
+    if (!speak) return;
+    R.lastCall = { qc: k, pace: avg, v: v, seq: ++R.seq };
+    say(QC_WORD[k] + "." + (avg != null ? " Average " + spokenPace(avg) + ". " + PHRASE[v] + "." : ""));
+  }
+  // Time reps outdoors: the calls go by time; the average is the GPS distance so far over the time to its last fix
+  function iQcTime(ph, el, t) {
+    const rep = R.cur, ks = qcKs(ph);
+    if (!rep) return;
+    while (rep.qNext < ks.length && el >= QC_F[ks[rep.qNext]] * ph.dur) {
+      const k = ks[rep.qNext++], sec = QC_F[k] * ph.dur;
+      if (el - sec >= 4) continue; // late (the screen was off): not said, like the other calls in an interval
+      const ok = gpsHealthy(t) && rep.dist >= QC_MIN && rep.distAt > rep.start;
+      iQcCall(k, ok ? (rep.distAt - rep.start) / 1000 / (rep.dist / 1000) : null, ph.dur - sec >= QC_END);
+    }
+  }
+
   function iBuild(p) {
     const a = [{ type: "warmup", dur: WARMUP }];
     for (let n = 1; n <= p.reps; n++) {
@@ -2236,7 +2275,8 @@ void main(){
     R = { mode: "int", kind: "intervals", plan: p, w: w, title: p.free ? p.title : iTitle(p), free: p.free || null, phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, tm: !!tm,
           fired: {}, reps: [], cur: null, totalDist: 0, done: false, lastCall: null, note: null,
           // turn round (v2): distance at the start of this phase, distance and time per kind of phase, the turn, warm-down run on to home
-          phD0: 0, agg: {}, turn: null, homeExt: false, homeSaid: false, tickAt: 0 };
+          phD0: 0, agg: {}, turn: null, homeExt: false, homeSaid: false, tickAt: 0,
+          seq: 0 }; // quarter calls (v2): numbers the calls shown on screen
     rtSection(t);
     say(tm ? "Start workout. Warm up: set the treadmill to " + fmtKmh(phases[0].kmh) + ". " + TM_TIP : "Start workout. Warm up.", true);
     beep(1320, 0.3, 0.3);
@@ -2281,6 +2321,7 @@ void main(){
         at("e" + k, s + STRIDE_LEN, () => say("Ease off.", true));
       });
     }
+    if (ph.type === "work" && ph.kind === "time") iQcTime(ph, el, t);
     if (ph.dur != null && ph.type !== "work" && nx && nx.type === "work") {
       at("t10", ph.dur - 10, () => say("Interval " + nx.n + " in 10 seconds.", true));
       [3, 2, 1].forEach((k) => at("c" + k, ph.dur - k, () => { say(String(k), true); beep(880, 0.12, 0.25); }));
@@ -2317,7 +2358,8 @@ void main(){
     const nx = R.phases[R.i];
     R.phaseStart = endT; R.fired = {}; R.phD0 = R.totalDist;
     rtSection(endT);
-    if (nx.type === "work") { R.cur = { n: nx.n, start: endT, dist: 0, nextMark: SPLIT, markAt: endT, splits: [], onTime: false, skipped: false }; R.lastCall = null; }
+    // distAt: time of the last GPS distance in this rep; q: the average (s/km) at 25%, 50% and 75% (quarter calls, v2)
+    if (nx.type === "work") { R.cur = { n: nx.n, start: endT, dist: 0, distAt: endT, nextMark: SPLIT, markAt: endT, splits: [], onTime: false, skipped: false, q: [null, null, null], qNext: 0 }; R.lastCall = null; }
     // Turning round at the start of this jog: said with the change, "End interval 2. Halfway: turn round now. Start rest 2."
     const turnNow = !late && iTurnDue(endT);
     if (turnNow) iTurnMark(endT);
@@ -2332,6 +2374,7 @@ void main(){
     rep.time = Math.max(0, (t - rep.start) / 1000);
     rep.pace = rep.dist >= 50 ? rep.time / (rep.dist / 1000) : null;
     R.reps.push({ n: rep.n, dist: Math.round(rep.dist), time: Math.round(rep.time), pace: rep.pace, splits: rep.splits.map((s) => Math.round(s.pace)), onTime: rep.onTime, skipped: rep.skipped });
+    if (!R.tm && rep.q && rep.q.some((x) => x != null)) R.reps[R.reps.length - 1].q = rep.q.slice(); // quarter calls (v2): new field
     if (R.tm) { const ph = R.phases.find((x) => x.type === "work" && x.n === rep.n); if (ph) R.reps[R.reps.length - 1].kmh = ph.kmh; } // treadmill (v2): new field
     R.cur = null;
   }
@@ -2347,14 +2390,21 @@ void main(){
     if (t0 < rep.start) { d *= (t1 - rep.start) / (t1 - t0); t0 = rep.start; }
     const d0 = rep.dist, d1 = d0 + d;
     const timeAt = (x) => t0 + (x - d0) / (d1 - d0) * (t1 - t0);
+    // 250 m splits: still recorded for the summary, but no longer spoken (the quarter calls replace them, v2)
     while (d1 >= rep.nextMark && (ph.kind === "time" || rep.nextMark < ph.dist)) {
       const tc = timeAt(rep.nextMark), pace = Math.round((tc - rep.markAt) / 1000 * (1000 / SPLIT)), v = judgeTarget(zoneOf(R.plan).target, pace);
       rep.splits.push({ m: rep.nextMark, pace: pace, v: v });
-      R.lastCall = { m: rep.nextMark, pace: pace, v: v, unit: "m" };
-      if (Date.now() - tc < 5000) say(PHRASE[v] + ". " + spokenPace(pace) + ".");
       rep.markAt = tc; rep.nextMark += SPLIT;
     }
-    rep.dist = d1;
+    // Quarter calls on distance reps (v2): at 25%, 50% and 75% of the rep's GPS distance
+    if (ph.kind === "dist") {
+      const ks = qcKs(ph);
+      while (rep.qNext < ks.length && d1 >= QC_F[ks[rep.qNext]] * ph.dist) {
+        const k = ks[rep.qNext++], m = QC_F[k] * ph.dist, tc = timeAt(m), avg = (tc - rep.start) / 1000 / (m / 1000);
+        iQcCall(k, m >= QC_MIN ? avg : null, Date.now() - tc < 5000 && (ph.dist - m) / 1000 * avg >= QC_END);
+      }
+    }
+    rep.dist = d1; rep.distAt = t1;
     if (ph.kind === "dist" && d1 >= ph.dist) { rep.dist = ph.dist; iFinishPhase(timeAt(ph.dist)); }
   }
 
@@ -2469,7 +2519,11 @@ void main(){
       if (nx.type === "work") [3, 2, 1].forEach((k) => at("c" + k, ph.dur - k, () => { say(String(k), true); beep(880, 0.12, 0.25); }));
       else if (from !== to) [3, 2, 1].forEach((k) => at("c" + k, ph.dur - k, () => beep(880, 0.1, 0.2)));
     }
-    if (ph.type === "work" && ph.dur >= 120) at("hw", ph.dur / 2, () => say("Halfway through interval " + ph.n + ". Hold " + fmtKmh(ph.kmh) + "."));
+    // Quarter calls (v2), by time with the time to go. Not within 14 s of the end, where the 10-second speed call comes.
+    if (ph.type === "work") qcKs(ph).forEach((k) => {
+      const sec = QC_F[k] * ph.dur, left = ph.dur - sec;
+      if (left >= 14) at("q" + k, sec, () => { R.lastCall = { qc: k, left: left, seq: ++R.seq }; say(QC_WORD[k] + ". " + spokenGap(left * 1000) + " to go."); });
+    });
   }
   // Said at each change: the speed to set, and for distance reps, the distance and the time it takes
   function tmTransition(ph, nx) {
@@ -2492,9 +2546,12 @@ void main(){
       mode: "cont", startedAt: t, runStart: t, paused: false, pauseAt: 0, totalDist: 0, done: false,
       segIdx: 0, segStartAt: t, kmNext: 1000, kmAt: t, kms: [], halfNext: null, halfAt: t, warned: {},
       blocks: [], lastCall: null, lastKm: null, lastQ: null, seq: 0, strideStart: null, fired: {}, note: null,
-      // halfway call (v2). Not the race-pace 500 m checks, which are halfNext / halfAt / sg.half.
-      midAt: plan.total >= 2000 ? plan.total / 2 : null, midDone: false, mid: null, midPend: null, midShow: null
+      // quarter calls (v2; the 50% one is the halfway call): qm is the plan (qcPlan), qcPend a call waiting to be said,
+      // qcShow the last one said, for the screen. mid: the halfway point, for the record. Not the race-pace 500 m
+      // checks, which are halfNext / halfAt / sg.half.
+      qm: null, qcPend: null, qcShow: null, mid: null
     });
+    R.qm = qcPlan(t);
     cEnterSeg(0, t, false, false);
     R.qFirst = true; // the first 250 m includes getting going, so it is only checked for running too fast
     const first = R.segs[0];
@@ -2518,6 +2575,7 @@ void main(){
     R.segIdx = i; R.segStartAt = t;
     rtSection(t);
     const sg = R.segs[i];
+    if (R.qm && R.qm.at == null && !sg.warm) R.qm.at = t; // the main part starts (after a free run's warm-up)
     R.halfNext = sg.half && sg.dist > 1000 ? sg.start + 500 : null; R.halfAt = t; R.lastCall = null;
     qReset(sg.start, t, bad);
     if (!speak) return;
@@ -2553,26 +2611,88 @@ void main(){
   const segAt = (m) => R.segs.find((s) => m > s.start && m <= s.end) || R.segs[R.segs.length - 1];
 
   // ---------------------------------------------------------------------
-  // Halfway call (v2): easy, long and race runs of 2 km or more, once, at half the planned distance (R.midAt),
-  // so out-and-back runs know when to turn round. Not the race-pace 500 m checks (R.halfNext, R.halfAt, sg.half).
-  // On a km mark it joins the km call; on a 250 m or race-pace 500 m check it takes that check's place and ends
-  // with its word; next to a block change or "in 200 metres" it comes first and the other call follows.
-  // It waits for a stride to end, and if GPS was lost or the screen was off at halfway it is said once coaching
-  // resumes, after "Welcome back". Time and average leave out pauses, like the km calls.
+  // Quarter calls on easy, long, race and free runs (v2; see "Quarter calls" above). The main part is the whole run, or a
+  // free tempo or threshold run's block between its warm-up and warm-down (its 50% point is the run's halfway, as the
+  // warm-up and warm-down are the same length). Outdoors the points go by GPS distance; on the treadmill by time, turned
+  // into the distance the run has reached by then, so they come through the same distance steps as the km calls.
+  // The 50% call is the halfway call: it also gives the distance and time (and a race's projected finish), and out-and-back
+  // runs turn round at it. On a km mark it joins the km call; on a 250 m or race-pace 500 m check it takes that check's
+  // place and carries what it found; next to a block change or "in 200 metres" it comes first and the other call follows.
+  // It waits for a stride (on the treadmill, also a 10-second speed call) to pass, and if GPS was lost or the screen was
+  // off at that point it is said once coaching resumes, after "Welcome back". Times leave out pauses, like the km calls.
   // ---------------------------------------------------------------------
-  const midHere = (x) => R.midAt != null && !R.midDone && Math.abs(x - R.midAt) < 0.5;
-  function midMark(pos, tc) {
-    const time = (tc - R.runStart) / 1000;
-    R.midDone = true;
-    R.mid = { at: pos, time: time, avg: time / (pos / 1000) };
-    return R.mid;
+  // How the main part's average is judged: easy on its band, a race on race pace, one steady pace on its window.
+  // null for blocks at different paces (the block calls do the pace checks).
+  function qcJudgeOf(p) {
+    if (p.kind === "race") { const h = p.segs.find((s) => s.key === "hold"); return h ? { mode: "target", target: h.target } : null; }
+    const m = p.segs.filter((s) => !s.warm), a = m[0];
+    return a && m.every((s) => s.key === a.key && s.mode === a.mode && s.target === a.target && s.lo === a.lo && s.hi === a.hi) ? a : null;
   }
-  const midProj = (m) => (R.kind === "race" ? " Projected finish " + spokenTime(m.time * 2) + "." : "");
-  const midNums = (m) => (R.tm ? "About " + spokenDist(m.at) + " in " + spokenGap(m.time * 1000) + "." : spokenDist(m.at) + " in " + spokenTime(m.time) + ". Average " + spokenPace(m.avg) + "." + midProj(m));
-  // On screen: "4.25 km · 23:10 · 5:27/km" (race: "· proj. 41:00"); a narrow screen wraps only between the parts
-  const midMeta = (m) => (R.tm ? ["~" + (m.at / 1000).toFixed(2) + " km", fmtClock(m.time * 1000)] : [+(m.at / 1000).toFixed(2) + " km", fmtClock(m.time * 1000), fmtPace(m.avg) + "/km"].concat(R.kind === "race" ? ["proj. " + fmtClock(m.time * 2000)] : []))
-    .map((x) => x.replace(/ /g, " ")).join(" · ");
-  // A stride is on, or the next one starts within 12 s (50 m before the first): the halfway call waits
+  // Treadmill: the time (s from the start) the run reaches x metres
+  function tmTimeAt(P, x) {
+    for (const s of P.steps) { const d1 = s.d0 + (s.b - s.a) * s.kmh / 3.6; if (x < d1 - 1e-9) return s.a + Math.max(0, x - s.d0) / (s.kmh / 3.6); }
+    return P.total;
+  }
+  // { a, b: the main part (m); at: when it started (ms, null until then); endT: when it ended; judge (null on the treadmill);
+  //   name: the block's name if there's a warm-up; warmDown; pts: [{ k, at: m, left and tB: s to go and s at the end (treadmill) }];
+  //   next: the next point; avg: the average (s/km) at 25, 50 and 75% }
+  function qcPlan(t) {
+    const main = R.segs.filter((s) => !s.warm), a = main.length ? main[0].start : 0, b = main.length ? main[main.length - 1].end : R.total;
+    const Q = { a: a, b: b, at: a === 0 ? t : null, endT: null, judge: R.tm ? null : qcJudgeOf(R), name: a > 0 && main.length ? main[0].label : null,
+                warmDown: b < R.total, pts: [], next: 0, avg: [null, null, null] };
+    if (R.tm) {
+      const tA = tmTimeAt(R.tmc, a), tB = tmTimeAt(R.tmc, b);
+      QC_F.forEach((f, k) => { const tq = tA + f * (tB - tA); Q.pts.push({ k: k, at: tmDistAt(R.tmc, tq), left: tB - tq, tB: tB }); });
+    } else QC_F.forEach((f, k) => Q.pts.push({ k: k, at: a + f * (b - a) }));
+    return Q;
+  }
+  const qcPt = () => (R.qm && R.qm.next < R.qm.pts.length ? R.qm.pts[R.qm.next] : null);
+  const qcHere = (x) => { const p = qcPt(); return !!p && Math.abs(x - p.at) < 0.5; };
+  // "12 minutes", "4 minutes 30 seconds", "45 seconds": to the minute from 10 minutes, then 10 s, then 5 s
+  function spokenLeft(sec) {
+    const r = sec >= 600 ? Math.round(sec / 60) * 60 : sec >= 60 ? Math.round(sec / 10) * 10 : Math.max(5, Math.round(sec / 5) * 5);
+    return spokenGap(r * 1000);
+  }
+  const qcLeft = (sec) => spokenLeft(sec) + (R.qm.warmDown && R.qm.name ? " of " + R.qm.name.toLowerCase() : "") + " to go.";
+  // What's said: "Quarter way. Average 5 28. On pace." Halfway adds the distance and time, and a race's projected finish.
+  // x: the call on the same spot it carries: { km: { k, split, v, sg } }, { q: { pace, v, word } } or { half: { pace, v } }.
+  // head: said in place of the word (a late call).
+  function qcText(m, x, head) {
+    let s = head || QC_WORD[m.k] + ".";
+    if (R.tm) return s + (x.km ? " About " + spokenDist(m.at) + "." : "") + " " + qcLeft(m.left);
+    if (x.km) {
+      s += " Kilometre " + x.km.k + ". Split " + spokenPace(x.km.split) + ".";
+      if (x.km.v && x.km.v !== m.v) s += cJudgeText(x.km.sg, x.km.v);
+      if (m.k === 1) s += " " + spokenTime(m.time) + " in.";
+    } else if (m.k === 1) s += " " + spokenDist(m.at) + " in " + spokenTime(m.time) + ".";
+    if (m.avg != null) s += " Average " + spokenPace(m.avg) + "." + (m.v ? " " + qWord(R.qm.judge, m.v) + "." : "");
+    if (m.k === 1 && R.kind === "race") s += " Projected finish " + spokenTime(m.time * 2) + ".";
+    if (x.q && x.q.v !== "on" && x.q.v !== m.v) s += " Last 250 metres " + spokenPace(x.q.pace) + ". " + x.q.word + ".";
+    if (x.half) s += " Last 500 metres " + spokenPace(x.half.pace) + "." + (x.half.v !== m.v ? " " + PHRASE[x.half.v] + "." : "");
+    if (x.km && m.at >= 0.75 * R.total && R.total - m.at > 0) s += " " + spokenDist(R.total - m.at) + " to go.";
+    return s;
+  }
+  // On screen: "avg 5:31/km" (halfway adds the time, and a race's projected finish); treadmill "12:00 to go".
+  // A narrow screen wraps only between the parts.
+  function qcMeta(m) {
+    const parts = R.tm ? [fmtClock(Math.max(0, m.left) * 1000) + " to go"] :
+      [m.avg != null ? "avg " + fmtPace(m.avg) + "/km" : "", m.k === 1 ? fmtClock(m.time * 1000) : "", m.k === 1 && R.kind === "race" ? "proj. " + fmtClock(m.time * 2000) : ""];
+    return parts.filter(Boolean).map((x) => x.replace(/ /g, " ")).join(" · ");
+  }
+  // The next quarter point is reached at pos (m), time tc. x: the call on the same spot it carries (see qcText). ok: on time.
+  function qcFire(pos, tc, x, ok) {
+    const Q = R.qm, p = Q.pts[Q.next++], k = p.k, time = (tc - R.runStart) / 1000;
+    let avg = null, v = null;
+    if (!R.tm && Q.at != null && pos - Q.a >= QC_MIN) avg = (tc - Q.at) / 1000 / ((pos - Q.a) / 1000);
+    if (avg != null) { Q.avg[k] = Math.round(avg); if (Q.judge) v = cJudge(Q.judge, avg) || "on"; }
+    if (k === 1) R.mid = { at: pos, time: time }; // for the record: first and second half
+    const m = { k: k, at: pos, time: time, avg: avg, v: v, left: p.left, tB: p.tB };
+    if (!ok) { R.qcPend = { m: m, late: true }; return; }
+    const text = qcText(m, x || {});
+    if (strideBusy(Date.now(), pos) || tmBusy(Date.now())) { R.qcPend = { m: m, text: text }; return; }
+    qcSay(text, m);
+  }
+  // A stride is on, or the next one starts within 12 s (50 m before the first): a quarter call waits
   function strideBusy(t, x) {
     const st = R.strides;
     if (!st) return false;
@@ -2581,24 +2701,32 @@ void main(){
     if (k >= st.n) return false;
     return inS < st.on + 0.5 || (k + 1 < st.n && cyc - inS < 12);
   }
+  // Treadmill: a 10-second speed call is due within 14 s, and would cut a quarter call off: it waits
+  function tmBusy(t) {
+    if (!R.tm || R.mode === "int") return false;
+    const n = tmContNow(Math.max(0, (t - R.runStart) / 1000)).next;
+    return !!n && n.in > 0 && n.in <= 14;
+  }
   function midBeep() { beep(1175, 0.16, 0.3); setTimeout(() => beep(784, 0.32, 0.3), 200); }
-  function midSay(text, m) {
-    midBeep();
-    say(text, false, 600);
-    R.midShow = { m: m, seq: ++R.seq };
+  // The halfway call has its two-note beep first (and out-and-back runs turn round at it)
+  function qcSay(text, m) {
+    if (m.k === 1) { midBeep(); say(text, false, 600); } else say(text);
+    R.qcShow = { m: m, seq: ++R.seq };
   }
-  // ok: said on time. Otherwise it waits in R.midPend for midFlush.
-  function midOut(text, ok, pos) {
-    if (!ok) { R.midPend = { m: R.mid, late: true }; return; }
-    if (strideBusy(Date.now(), pos)) { R.midPend = { m: R.mid, text: text }; return; }
-    midSay(text, R.mid);
-  }
-  // From the run ticker: a halfway call that had to wait
-  function midFlush(t) {
-    const p = R && R.midPend;
-    if (!p || R.done || R.paused || hiddenAt || document.visibilityState === "hidden" || strideBusy(t, R.totalDist)) return;
-    R.midPend = null;
-    midSay(p.late ? "You passed halfway " + spokenDist(Math.max(0, R.totalDist - p.m.at)) + " ago. " + midNums(p.m) : p.text, p.m);
+  // From the run ticker: a quarter call that had to wait. Late: "You passed halfway 200 metres ago. …"
+  function qcFlush(t) {
+    const p = R && R.qcPend;
+    if (!p || R.done || R.paused || hiddenAt || document.visibilityState === "hidden" || strideBusy(t, R.totalDist) || tmBusy(t)) return;
+    R.qcPend = null;
+    let text = p.text;
+    if (R.tm) {
+      // the time to go as it is now; nothing if the main part is over
+      const left = p.m.tB - (t - R.runStart) / 1000;
+      if (left < 5) return;
+      p.m.left = left;
+      text = qcText(p.m, {}, p.late ? "You passed " + QC_PASSED[p.m.k] + "." : null);
+    } else if (p.late) text = qcText(p.m, {}, "You passed " + QC_PASSED[p.m.k] + " " + spokenDist(Math.max(0, R.totalDist - p.m.at)) + " ago.");
+    qcSay(text, p.m);
   }
 
   function cOnDistance(d, t0, t1, bad) {
@@ -2617,16 +2745,17 @@ void main(){
       if (R.kmNext < R.total) cands.push(["km", R.kmNext]);
       if (!R.tm && nx && nx.key !== "easy" && R.kind !== "race" && !R.warned[R.segIdx + 1] && nx.start - 200 > sg.start) cands.push(["warn", nx.start - 200]);
       cands.push([nx ? "seg" : "finish", sg.end]);
-      // halfway on its own, unless a km, 250 m or race-pace check falls on the same spot (that call carries it)
-      if (R.midAt != null && !R.midDone && !cands.some((c) => (c[0] === "km" || c[0] === "q" || c[0] === "half") && midHere(c[1]))) cands.push(["mid", R.midAt]);
-      cands.sort((a, b) => a[1] - b[1] || (a[0] === "km" || a[0] === "mid" ? -1 : 1));
+      // quarter call (v2) on its own, unless a km, 250 m or race-pace check falls on the same spot (that call carries it)
+      const qp = qcPt();
+      if (qp && !cands.some((c) => (c[0] === "km" || c[0] === "q" || c[0] === "half") && qcHere(c[1]))) cands.push(["qc", qp.at]);
+      cands.sort((a, b) => a[1] - b[1] || (a[0] === "km" || a[0] === "qc" ? -1 : 1));
       const [type, pos] = cands[0];
       if (pos > d1) break;
       const tc = timeAt(pos);
       if (type === "half") {
         const pace = Math.round((tc - R.halfAt) / 1000 * 2), v = cJudge(sg, pace);
         R.lastCall = { m: pos - sg.start, pace: pace, v: v || "on", unit: "m", seq: ++R.seq };
-        if (midHere(pos)) { const m = midMark(pos, tc); midOut("Halfway. " + midNums(m) + " " + PHRASE[v || "on"] + ".", fresh(tc), pos); }
+        if (qcHere(pos)) qcFire(pos, tc, { half: { pace: pace, v: v || "on" } }, fresh(tc));
         else if (fresh(tc)) say(PHRASE[v || "on"] + ". " + spokenPace(pace) + ".");
         R.halfAt = tc; R.halfNext += 500;
       } else if (type === "q") {
@@ -2635,7 +2764,7 @@ void main(){
         const len = pos - R.qFrom, pace = Math.round((tc - R.qAt) / 1000 / (len / 1000)), v = cJudge(sg, pace) || "on";
         const ok = !R.qVoid && len >= 150 && pace > 0 && !(R.qFirst && v === "slow");
         if (ok) R.lastQ = { m: pos, pace: pace, v: v, word: qWord(sg, v), seq: ++R.seq };
-        if (midHere(pos)) { const m = midMark(pos, tc); midOut("Halfway. " + midNums(m) + (ok && v !== "on" ? " " + qWord(sg, v) + "." : ""), fresh(tc), pos); }
+        if (qcHere(pos)) qcFire(pos, tc, { q: ok ? { pace: pace, v: v, word: qWord(sg, v) } : null }, fresh(tc));
         else if (ok && v !== "on" && fresh(tc)) say(qWord(sg, v) + ". " + spokenPace(pace) + ".");
         qReset(pos, tc, bad);
       } else if (type === "km") {
@@ -2650,21 +2779,28 @@ void main(){
         if (R.tm) {
           // treadmill (v2): distance is an estimate, so no split or pace verdict; time in, distance left, a word of encouragement
           txt = "About " + spokenDist(pos) + ". " + spokenGap((tc - R.runStart)) + " in." + (pos >= 0.75 * R.total && left > 0 ? " About " + spokenDist(left) + " to go." : "") + " " + TM_CHEER[(k - 1) % TM_CHEER.length];
-          if (midHere(pos)) { const m = midMark(pos, tc); midOut("Halfway. " + midNums(m) + " " + TM_CHEER[(k - 1) % TM_CHEER.length], fresh(tc), pos); }
+          if (qcHere(pos)) qcFire(pos, tc, { km: { k: k } }, fresh(tc));
           else if (fresh(tc)) say(txt);
-        } else if (midHere(pos)) {
-          const m = midMark(pos, tc);
-          midOut("Halfway. Kilometre " + k + ". Split " + spokenPace(split) + "." + cJudgeText(ksg, v) + " " + spokenTime(m.time) + " in. Average " + spokenPace(m.avg) + "." + midProj(m), fresh(tc), pos);
+        } else if (qcHere(pos)) {
+          // a race-pace 500 m check due on the same spot goes into the same call (v2)
+          const x = { km: { k: k, split: split, v: v, sg: ksg } };
+          if (R.halfNext != null && R.halfNext < sg.end && Math.abs(R.halfNext - pos) < 0.5) {
+            const hp = Math.round((tc - R.halfAt) / 1000 * 2), hv = cJudge(sg, hp) || "on";
+            R.lastCall = { m: pos - sg.start, pace: hp, v: hv, unit: "m", seq: ++R.seq };
+            x.half = { pace: hp, v: hv };
+            R.halfAt = tc; R.halfNext += 500;
+          }
+          qcFire(pos, tc, x, fresh(tc));
         } else if (fresh(tc)) say(txt);
         R.kmAt = tc; R.kmNext += 1000;
         qReset(pos, tc, bad);
-      } else if (type === "mid") {
-        const m = midMark(pos, tc);
-        midOut("Halfway. " + midNums(m), fresh(tc), pos);
+      } else if (type === "qc") {
+        qcFire(pos, tc, null, fresh(tc));
       } else if (type === "warn") {
         R.warned[R.segIdx + 1] = true;
         if (fresh(tc)) say(nx.label + " in 200 metres.");
       } else if (type === "seg") {
+        if (R.qm && !sg.warm && nx.warm && R.qm.endT == null) R.qm.endT = tc; // the main part ends: a free run's warm-down starts
         if (sg.key !== "easy") {
           const time = (tc - R.segStartAt) / 1000, pace = time / (sg.dist / 1000);
           R.blocks.push({ key: sg.key, label: sg.label, dist: sg.dist, time: Math.round(time), pace: pace });
@@ -2675,6 +2811,7 @@ void main(){
         if (ui.view === "run") renderRun();
       } else {
         // finish
+        if (R.qm && !sg.warm && R.qm.endT == null) R.qm.endT = tc;
         if (sg.key !== "easy") {
           const time = (tc - R.segStartAt) / 1000;
           R.blocks.push({ key: sg.key, label: sg.label, dist: sg.dist, time: Math.round(time), pace: time / (sg.dist / 1000) });
@@ -2822,8 +2959,8 @@ void main(){
     const t = Date.now();
     if (!R.paused) {
       if (R.mode === "int") iTick(t);
-      else if (R.tm) { tmFeedCont(t); if (R && !R.done) { cTick(t); tmContCues(t); midFlush(t); } }
-      else { cTick(t); midFlush(t); }
+      else if (R.tm) { tmFeedCont(t); if (R && !R.done) { cTick(t); tmContCues(t); qcFlush(t); } }
+      else { cTick(t); qcFlush(t); }
     }
     if (R && !R.done) paintRun(t);
   }
@@ -2832,8 +2969,11 @@ void main(){
     unlockAudio();
     if (R.paused) {
       const shift = Date.now() - R.pauseAt;
-      if (R.mode === "int") { R.phaseStart += shift; R.tickAt = 0; if (R.cur) { R.cur.start += shift; R.cur.markAt += shift; } }
-      else { R.runStart += shift; R.segStartAt += shift; R.kmAt += shift; R.halfAt += shift; R.qAt += shift; if (R.strideStart != null) R.strideStart += shift; }
+      if (R.mode === "int") { R.phaseStart += shift; R.tickAt = 0; if (R.cur) { R.cur.start += shift; R.cur.markAt += shift; R.cur.distAt += shift; } }
+      else {
+        R.runStart += shift; R.segStartAt += shift; R.kmAt += shift; R.halfAt += shift; R.qAt += shift; if (R.strideStart != null) R.strideStart += shift;
+        if (R.qm && R.qm.at != null && R.qm.endT == null) R.qm.at += shift; // quarter calls (v2): the main part's time leaves out pauses
+      }
       if (R.route) { R.route.pz.push([Math.max(0, R.pauseAt - R.route.t0), Math.max(0, Date.now() - R.route.t0)]); R.route.cut = true; }
       R.paused = false; gps.trail = [];
       say("Resume.", true);
@@ -2864,6 +3004,14 @@ void main(){
       rec = { kind: R.free ? "free" : R.kind, v: R.v, date: new Date(R.startedAt).toISOString(), w: R.w, title: R.title, dur: dur, dist: dist,
               avg: dist >= 100 ? dur / (dist / 1000) : null, kms: R.kms, blocks: R.blocks, complete: complete };
       if (R.mid) rec.mid = { at: R.mid.at, t: Math.round(R.mid.time) }; // halfway: distance in m, time in s without pauses
+      // Quarter calls (v2), as a new field: qs = { avg: the main part's average (s/km) at 25, 50 and 75% (null if not
+      // reached), all: its overall average (to where you stopped, if earlier), name: the block's name if there was a warm-up }
+      const Q = R.qm;
+      if (!R.tm && Q && Q.avg.some((x) => x != null)) {
+        const eT = Q.endT != null ? Q.endT : R.paused ? R.pauseAt : endT, eD = Q.endT != null ? Q.b : Math.min(Q.b, R.totalDist);
+        rec.qs = { avg: Q.avg.slice(), all: Q.at != null && eD - Q.a >= QC_MIN ? Math.round((eT - Q.at) / 1000 / ((eD - Q.a) / 1000)) : null };
+        if (Q.name) rec.qs.name = Q.name;
+      }
       if (dist < 100) rec = null;
     }
     // Treadmill (v2), as new fields only: env, and tm = { est: the estimated distance (m), app: the app's time (s),
@@ -3867,6 +4015,21 @@ void main(){
     if (kind === "easy") return { kind: kind, w: w, p: easyPlan(w, ui.rVar || defaultEasyVar()) };
     return { kind: kind, w: w, p: longPlan(w) };
   }
+  // Quarter calls (v2), for the Run and Free run screens: on an easy, long, race or free run (tm: on the treadmill)
+  function qcSetupText(p, tm) {
+    const main = p.segs.find((s) => !s.warm), warm = p.segs.some((s) => s.warm), what = warm && main ? "the " + main.label.toLowerCase() + " block" : "the run";
+    if (tm) return " Calls at 25%, 50% and 75% of " + what + " with the time to go" + (warm ? ", none in the warm-up or warm-down." : ".");
+    const J = qcJudgeOf(p);
+    return " Calls at 25%, 50% and 75% of " + what + " with your average pace " + (warm ? "for it " : "") + "so far" +
+      (J ? (p.kind === "race" ? ", checked against race pace" : ", and whether that's on pace") : "; the block calls keep doing the pace checks") +
+      ". The halfway one also gives your time" + (p.kind === "race" ? " and projected finish" : "") + (warm ? ". None in the warm-up or warm-down." : ".");
+  }
+  // …and on intervals: all three calls, or halfway only for intervals under 400 m or 90 s
+  function qcIntText(p, tm) {
+    const short = p.kind === "dist" ? p.work < 400 : p.work < 90, tail = tm ? " with the time to go" : " with your average pace for it so far";
+    return short ? "A halfway call in each interval" + tail + (tm ? "" : " (only halfway: under " + (p.kind === "dist" ? "400 m" : "90 s") + ", GPS isn't reliable enough for more)") :
+      "Calls at 25%, 50% and 75% of each interval" + tail;
+  }
   function contSteps(p) {
     let h = '<ol class="steps">';
     p.segs.forEach((s) => {
@@ -3905,8 +4068,7 @@ void main(){
         "A call every km with your split and average pace. A pace check every 250 m speaks only when you're off pace" +
         (p.segs.every((s) => s.key === "easy") ? " (outside 5:15–5:45/km)" : "") + (p.strides ? ", and stops for the strides" : "") +
         (p.segs.some((s) => s.half) ? ". Race-pace blocks keep their pace check every 500 m" : "") + ". Distance left in the last quarter.";
-      const mid = p.total >= 2000 ? (p.kind === "race" ? " A halfway call with your time, average and projected finish." : " A halfway call with your time and average.") : "";
-      h += '<p class="session-sub">' + esc(sub + mid) + "</p>" + contSteps(p);
+      h += '<p class="session-sub">' + esc(sub + qcSetupText(p)) + "</p>" + contSteps(p);
       h += '<p class="total">About ' + Math.round(contEst(p) / 60) + " minutes at the target paces.</p>";
     }
     h += "</div>";
@@ -3929,7 +4091,7 @@ void main(){
     let h = "";
     const z = zoneOf(p);
     h += '<h2 class="session-name">' + esc(p.reps + " × " + fmtWork(p)) + '</h2><p class="session-sub">At ' + esc(z.name) + " (" + z.band + "/km), " +
-      (p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s") + " jog between. Pace call every 250 m: on pace means " + fmtPace(z.target - tol) + "–" + fmtPace(z.target + tol) + "/km.</p>";
+      (p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s") + " jog between. " + esc(qcIntText(p, false)) + ": on pace means " + fmtPace(z.target - tol) + "–" + fmtPace(z.target + tol) + "/km.</p>";
     const easy = p.ez ? "Easy (" + fmtPace(p.ez.lo) + "–" + fmtPace(p.ez.hi) + "/km)" : "Easy"; // a free run shows its easy pace
     h += '<ol class="steps"><li><span class="what">Warm-up<span>' + easy + ', with 4 × 20 s strides from 8 min</span></span><span class="how">12 min</span></li>' +
       '<li><span class="what">' + p.reps + " intervals of " + esc(fmtWork(p)) + "<span>" + (p.kind === "dist" ? "Each ends on GPS distance" : "Each ends on time") + '</span></span><span class="how">' + fmtPace(z.target) + "/km</span></li>" +
@@ -3951,7 +4113,7 @@ void main(){
       const z = zoneOf(p), sp = tmZone(z), easy = tmEasy(p), fast = tmStride(p), rest = p.rest >= 120 && p.rest % 60 === 0 ? p.rest / 60 + " min" : p.rest + " s";
       const work = p.kind === "dist" ? tmSecs(p.work, sp.kmh) : p.work;
       h += '<h2 class="session-name">' + esc(p.reps + " × " + fmtWork(p)) + '</h2><p class="session-sub">At ' + esc(z.name) + ": set the treadmill to <strong>" + fmtKmh(sp.kmh) + " km/h</strong>" +
-        (sp.lo != null ? " (" + tmRangeText(sp) + ", the same as " + z.band + "/km)" : "") + ", with " + rest + " at " + fmtKmh(TM_RECOVER) + " km/h between. Coached by time: you're told each speed as it starts, with a call 10 seconds before every change.</p>";
+        (sp.lo != null ? " (" + tmRangeText(sp) + ", the same as " + z.band + "/km)" : "") + ", with " + rest + " at " + fmtKmh(TM_RECOVER) + " km/h between. Coached by time: you're told each speed as it starts, with a call 10 seconds before every change. " + esc(qcIntText(p, true)) + ".</p>";
       h += '<ol class="steps">' +
         row("Warm-up", "Easy at " + esc(kmhRange(easy)) + ", with 4 × 20 s strides at " + fmtKmh(fast.kmh) + " km/h from 8 min", "12 min") +
         row(p.reps + " intervals of " + esc(fmtWork(p)), (p.kind === "dist" ? esc(fmtWork(p)) + " at " + fmtKmh(sp.kmh) + " km/h takes " + fmtClock(work * 1000) + ", so each ends on time" : "At " + fmtKmh(sp.kmh) + " km/h, about " + fmtDist(work * sp.kmh / 3.6) + " each"), fmtKmh(sp.kmh) + " km/h") +
@@ -3961,14 +4123,26 @@ void main(){
     } else {
       const P = tmCont(p);
       h += '<h2 class="session-name">' + esc(p.free ? p.free.name : p.title) + "</h2>";
-      h += '<p class="session-sub">Coached by time: you\'re told each speed to set as it starts, with a call 10 seconds before every change. A call every km and at halfway, from the distance worked out as speed × time.' +
-        (p.kind === "race" && !p.free ? " Goal 40:45." : "") + "</p>";
+      h += '<p class="session-sub">Coached by time: you\'re told each speed to set as it starts, with a call 10 seconds before every change. A call every km, from the distance worked out as speed × time.' +
+        esc(qcSetupText(p, true)) + (p.kind === "race" && !p.free ? " Goal 40:45." : "") + "</p>";
       h += '<ol class="steps">';
       p.segs.forEach((sg) => { const sp = tmSeg(sg); h += row(esc(sg.label), esc(kmhRange(sp)) + ", " + fmtPace(sp.pace) + "/km", fmtKm(sg.dist) + " · " + fmtClock(tmSecs(sg.dist, sp.kmh) * 1000)); });
       if (p.strides) h += row("Strides", p.strides.n + " × 20 s at " + fmtKmh(tmStride(p).kmh) + " km/h, 40 s back at " + fmtKmh(tmSeg(p.segs[p.segs.length - 1]).kmh) + " between", "from " + fmtKm(p.strides.from));
       h += "</ol>";
       h += total != null ? total : '<p class="total">About ' + Math.round(P.total / 60) + " minutes at these speeds.</p>";
     }
+    return h;
+  }
+  // Quarter calls (v2) in Recent runs: the averages at 25, 50 and 75% and the overall pace, for the run or each interval
+  function rrQs(r) {
+    if (isTm(r) || isManual(r)) return "";
+    const line = (t) => '<span class="rr-q">' + esc(t) + "</span>";
+    if (!isInt(r)) { const t = qsRunText(r, " · "); return t ? line(t) : ""; }
+    const reps = repsOf(r).filter((x) => qsOk(x.q));
+    if (!reps.length) return "";
+    const full = (x) => x.q.slice(0, 3).every(qsNum);
+    let h = reps.some(full) ? line("Average at 25 · 50 · 75% → overall") : "";
+    reps.forEach((x) => { h += line("Int " + x.n + ": " + (full(x) ? x.q.slice(0, 3).map(fmtPace).join(" · ") : qsText(x.q, null, " · ", "").replace("/km", "")) + " → " + fmtPace(x.pace) + "/km"); });
     return h;
   }
   function runHistoryHtml() {
@@ -3981,7 +4155,7 @@ void main(){
       const avg = runAvg(r), est = isTm(r) && r.tm && r.tm.ask ? "~" : "";
       const sub = [isTm(r) ? '<span class="tm-tag">' + TM_ICON + "Treadmill</span>" : "Outdoor"].concat([isManual(r) ? "manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", withMap.has(r.date) ? "map" : ""].filter(Boolean).map(esc)).join(" · ");
       h += '<li><button type="button" class="run-row" data-act="open-run" data-id="' + esc(r.date) + '"><span class="rr-main"><span class="rr-title">' + esc(fmtDay(r.date)) + " · " + esc(r.title || "Run") + '</span>' +
-        (sub ? '<span class="rr-sub">' + sub + "</span>" : "") + '</span><span class="rr-pace">' + (avg ? (isTm(r) && r.tm && r.tm.ask ? "~" : "") + fmtPace(avg) + "/km" : "–") + ' ›</span></button></li>';
+        (sub ? '<span class="rr-sub">' + sub + "</span>" : "") + rrQs(r) + '</span><span class="rr-pace">' + (avg ? (isTm(r) && r.tm && r.tm.ask ? "~" : "") + fmtPace(avg) + "/km" : "–") + ' ›</span></button></li>';
     });
     return h + "</ul></section>";
   }
@@ -4081,6 +4255,7 @@ void main(){
       name = capFirst(type) + " " + kmName(total);
     }
     // Blocks, with the same fields as the plan's (see SEG); enter: what's said as the block starts outdoors
+    // warm: "up" or "down" marks a warm-up or warm-down, which get no quarter calls
     const easySeg = (label, dist, more) => Object.assign({ key: "easy", label: label, mode: "fast", lo: Z.easy.lo, hi: Z.easy.hi, pace: Z.easy.target,
       desc: "easy, " + easyRange + "/km", phase: "idle", quarter: true, dist: dist }, more || {});
     let list, intro, pred = null;
@@ -4091,11 +4266,11 @@ void main(){
       // Warm-up and warm-down counted in the total: 1.5 km each, or 1 km each under 6 km. The block in between is judged
       // like the plan's race-pace blocks: target ± your on-pace window, a pace call every 500 m.
       const zz = Z[type], wu = total >= 6000 ? 1500 : 1000, main = total - 2 * wu, Word = capFirst(type);
-      list = [easySeg("Warm-up", wu),
+      list = [easySeg("Warm-up", wu, { warm: "up" }),
         { key: type, label: Word, tmName: Word, mode: "target", target: zz.target, pace: zz.target, half: main > 1000,
           desc: type + ", " + fmtPace(zz.lo) + "–" + fmtPace(zz.hi) + "/km", phase: "work", dist: main,
           enter: Word + " now: " + spokenDist(main) + " at " + spokenPace(zz.target) + "." },
-        easySeg("Warm-down", wu, { tmName: "Warm-down", tmFor: "for the warm-down", enter: "Warm-down: " + spokenDist(wu) + " easy." })];
+        easySeg("Warm-down", wu, { warm: "down", tmName: "Warm-down", tmFor: "for the warm-down", enter: "Warm-down: " + spokenDist(wu) + " easy." })];
       intro = "Start run. " + spokenDist(total) + ". Warm up: " + spokenDist(wu) + " easy, then " + spokenDist(main) + " at " + type + ".";
     } else {
       // Race: even pace at the predicted time, the first km held back 2 s/km like the plan's race (4:06–4:08 there)
@@ -4134,8 +4309,7 @@ void main(){
       ". A call every km with your split, average and pace check (on pace means " + freeOnPace(p.segs[p.segs.length - 1].target, tol) + ").";
     else sub = "The warm-up and warm-down count in the " + kmName(p.total) + ". The " + p.kind + " block is judged on your on-pace window: " + freeOnPace(main.target, tol) +
       (main.half ? ", with a pace call every 500 m" : "") + ". A call every km, and 200 m before the " + p.kind + " starts.";
-    const mid = p.total >= 2000 ? (p.kind === "race" ? " A halfway call with your time, average and projected finish." : " A halfway call with your time and average.") : "";
-    return '<h2 class="session-name">' + esc(x.name) + '</h2><p class="session-sub">' + esc(sub + mid + " Distance left in the last quarter.") + "</p>" + contSteps(p) +
+    return '<h2 class="session-name">' + esc(x.name) + '</h2><p class="session-sub">' + esc(sub + qcSetupText(p) + " Distance left in the last quarter.") + "</p>" + contSteps(p) +
       fin(x.est, p.kind === "race" ? ", the time your 10K predicts (" + fmtPace(x.est / (p.total / 1000)) + "/km)." : " at the target paces.");
   }
   const freeBtn = (f, v, label, on) => '<button type="button" data-act="f-pick" data-f="' + f + '" data-v="' + esc(v) + '" aria-pressed="' + !!on + '">' + label + "</button>";
@@ -4322,7 +4496,7 @@ void main(){
     h += '<div class="count tm" id="big" aria-hidden="true"></div><div class="bar" aria-hidden="true"><div id="barFill"></div></div><p class="detail" id="detail"></p>';
     h += '<div class="pace-row"><div class="pace-box"><span class="label">Distance</span><span class="pace-val" id="tmDist">~0 m</span></div>' +
       '<div class="pace-box"><span class="label" id="tmNextLbl">Next change</span><span class="pace-val" id="tmNext">–</span></div></div>';
-    if (!int) h += '<div class="call" id="call" hidden><span class="call-word" id="callWord"></span><span class="call-meta" id="callMeta"></span></div>';
+    if (!int || ph.type === "work") h += '<div class="call" id="call" hidden><span class="call-word" id="callWord"></span><span class="call-meta" id="callMeta"></span></div>';
     h += '<p class="next">' + tmNextText() + "</p></div></div>";
     h += runControls(int) + "</section>";
     app.innerHTML = h;
@@ -4399,14 +4573,15 @@ void main(){
     $s("tmDist", "~" + fmtDist(R.totalDist));
     if (now.next) { $s("tmNextLbl", "Next: " + fmtKmh(now.next.kmh) + " km/h"); $s("tmNext", "in " + fmtClock(now.next.in * 1000)); }
     else { $s("tmNextLbl", "Pace at " + fmtKmh(now.kmh)); $s("tmNext", fmtPace(3600 / now.kmh) + "/km"); }
-    // Easy, long and race runs: the last km call or the halfway call
+    // The latest call: easy, long and race runs, the last km call or quarter call; intervals, the quarter call in this interval (v2)
     const call = $("call");
     if (call) {
-      let word = null, meta = "";
-      if (R.midShow && (!R.lastKm || R.midShow.seq > R.lastKm.seq)) { word = "Halfway"; meta = midMeta(R.midShow.m); }
+      let word = null, meta = "", mid = false;
+      if (int) { const lc = R.lastCall; if (R.phases[R.i].type === "work" && lc && lc.qc != null) { word = QC_WORD[lc.qc]; meta = fmtClock(lc.left * 1000) + " to go"; mid = true; } }
+      else if (R.qcShow && (!R.lastKm || R.qcShow.seq > R.lastKm.seq)) { word = QC_WORD[R.qcShow.m.k]; meta = qcMeta(R.qcShow.m); mid = true; }
       else if (R.lastKm) { word = "~" + R.lastKm.k + " km"; meta = fmtClock(R.kms.slice(0, R.lastKm.k).reduce((a, x) => a + x, 0) * 1000) + " in"; }
       call.hidden = !word;
-      if (word) { call.className = "call " + (word === "Halfway" ? "mid" : "on"); $("callWord").textContent = word; $("callMeta").textContent = meta; }
+      if (word) { call.className = "call " + (mid ? "mid" : "on"); $("callWord").textContent = word; $("callMeta").textContent = meta; }
     }
     const gl = $("gpsLine"); if (gl) gl.textContent = "Treadmill · distance is speed × time";
     const bn = $("banner");
@@ -4488,11 +4663,16 @@ void main(){
     if (call) {
       let word = null, meta = "", cls = "on";
       const newest = Math.max(R.lastQ ? R.lastQ.seq : 0, R.lastKm ? R.lastKm.seq : 0, R.lastCall && R.lastCall.seq ? R.lastCall.seq : 0);
-      if (R.mode !== "int" && R.midShow && R.midShow.seq > newest) {
-        // the halfway call, until the next call replaces it
-        word = "Halfway"; cls = "mid"; meta = midMeta(R.midShow.m);
-      } else if (R.mode === "int" || (R.lastCall && R.segs[R.segIdx].half)) {
-        if (R.lastCall) { word = PHRASE[R.lastCall.v]; cls = R.lastCall.v; meta = fmtPace(R.lastCall.pace) + "/km at " + R.lastCall.m + " m"; }
+      if (R.mode !== "int" && R.qcShow && R.qcShow.seq > newest) {
+        // a quarter call (v2), until the next call replaces it: "Halfway · avg 5:31/km · 23:10", coloured by its on-pace word
+        const m = R.qcShow.m;
+        word = QC_WORD[m.k]; cls = "mid" + (m.v ? " " + m.v : ""); meta = qcMeta(m);
+      } else if (R.mode === "int") {
+        // intervals: the latest quarter call in this interval (v2)
+        const lc = R.lastCall;
+        if (lc && lc.qc != null) { word = QC_WORD[lc.qc]; cls = "mid" + (lc.v ? " " + lc.v : ""); meta = lc.pace != null ? "avg\u00a0" + fmtPace(lc.pace) + "/km" : ""; }
+      } else if (R.lastCall && R.segs[R.segIdx].half) {
+        word = PHRASE[R.lastCall.v]; cls = R.lastCall.v; meta = fmtPace(R.lastCall.pace) + "/km at " + R.lastCall.m + " m";
       } else if (R.lastQ && (!R.lastKm || R.lastQ.seq > R.lastKm.seq)) {
         // latest 250 m check (newer than the last km call)
         word = R.lastQ.word; cls = R.lastQ.v; meta = fmtPace(R.lastQ.pace) + "/km at " + fmtDist(R.lastQ.m);
@@ -4527,6 +4707,23 @@ void main(){
     }
     return s;
   }
+  // Quarter calls (v2): "Average at 25% 5:28 · 50% 5:31 · 75% 5:10 · overall 5:20/km". q: the average (s/km) at 25, 50
+  // and 75% (null where not given); all: the overall pace. Runs saved before the quarter calls have no q, so no line.
+  const qsNum = (a) => typeof a === "number" && isFinite(a) && a > 0;
+  const qsOk = (q) => Array.isArray(q) && q.slice(0, 3).some(qsNum);
+  // On screen (sep " · ") each "25% 5:28" stays on one line
+  function qsText(q, all, sep, head) {
+    if (!qsOk(q)) return "";
+    const parts = [], j = sep === " · " ? "\u00a0" : " ";
+    q.slice(0, 3).forEach((a, k) => { if (qsNum(a)) parts.push(QC_PCT[k] + j + fmtPace(a)); });
+    return (head == null ? "Average at " : head) + parts.join(sep) + (qsNum(all) ? sep + "overall" + j + fmtPace(all) : "") + "/km";
+  }
+  // An easy, long, race or free run's line (the block's name first if it had a warm-up: "Tempo average at …")
+  function qsRunText(r, sep) {
+    const x = r.qs;
+    if (!x || typeof x !== "object" || isInt(r)) return "";
+    return qsText(x.avg, x.all, sep, x.name ? String(x.name) + " average at " : null);
+  }
   function runSummaryText(r) {
     const lines = [isFree(r) ? "Sub-41 free run (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): " + r.free.name + ", " + fmtDay(r.date) :
       "Sub-41 " + (isInt(r) ? "intervals" : runKind(r) + " run") + " (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): week " + r.w + ", " + r.title + ", " + fmtDay(r.date)];
@@ -4536,10 +4733,12 @@ void main(){
     if (isInt(r)) {
       lines.push("Total " + fmtClock(r.dur * 1000) + ", " + fmtDist(r.dist));
       if (r.turn) lines.push("Turned round at " + fmtDist(r.turn.d) + ", " + fmtClock(r.turn.t * 1000));
-      repsOf(r).forEach((x) => lines.push("Interval " + x.n + ": " + fmtDist(x.dist) + " in " + fmtClock(x.time * 1000) + " (" + fmtPace(x.pace) + "/km)" + (splitsOf(x).length ? ", splits " + splitsOf(x).map(fmtPace).join(", ") : "")));
+      repsOf(r).forEach((x) => lines.push("Interval " + x.n + ": " + fmtDist(x.dist) + " in " + fmtClock(x.time * 1000) + " (" + fmtPace(x.pace) + "/km)" +
+        (qsOk(x.q) ? ", " + qsText(x.q, null, ", ", "average at ") : "") + (splitsOf(x).length ? ", splits " + splitsOf(x).map(fmtPace).join(", ") : "")));
     } else {
       lines.push(fmtDist(r.dist) + " in " + fmtClock(r.dur * 1000) + ", average " + fmtPace(r.avg) + "/km");
       if (halfLine(r)) lines.push(halfLine(r));
+      if (qsRunText(r, ", ")) lines.push(qsRunText(r, ", "));
       if (kmsOf(r).length) lines.push("Km splits: " + kmsOf(r).map(fmtPace).join(", "));
       blocksOf(r).forEach((b) => lines.push(b.label + " " + fmtKm(b.dist) + ": " + fmtClock(b.time * 1000) + " (" + fmtPace(b.pace) + "/km)"));
     }
@@ -4648,12 +4847,14 @@ void main(){
       detail = '<ul class="reps">';
       repsOf(r).forEach((x) => {
         detail += "<li>" + tap("rep:" + x.n, '<span class="rep-main"><span>Interval ' + x.n + (x.skipped ? " (skipped)" : x.onTime ? " (ended on time)" : "") + "</span><span>" + esc(fmtDist(x.dist)) + " · " + fmtClock(x.time * 1000) + " · " + fmtPace(x.pace) + "/km</span></span>" +
+          (qsOk(x.q) ? '<span class="rep-splits">' + esc(qsText(x.q, x.pace, " · ")) + "</span>" : "") +
           (splitsOf(x).length ? '<span class="rep-splits">250 m splits: ' + splitsOf(x).map(fmtPace).join(", ") + "</span>" : "")) + "</li>";
       });
       detail += "</ul>";
     } else {
       stats = "<p><strong>" + esc(fmtDist(r.dist)) + "</strong> in <strong>" + fmtClock(r.dur * 1000) + "</strong> · average <strong>" + fmtPace(r.avg) + "/km</strong></p>";
       if (halfLine(r)) stats += '<p class="half-line">' + esc(halfLine(r)) + "</p>";
+      if (qsRunText(r, " · ")) stats += '<p class="half-line">' + esc(qsRunText(r, " · ")) + "</p>";
       if (kmsOf(r).length) detail += '<div class="km-grid">' + kmsOf(r).map((s, i) => tap("km:" + i, "<span>Km " + (i + 1) + "</span><b>" + fmtPace(s) + "</b>", "km")).join("") + "</div>";
       if (blocksOf(r).length) { detail += '<ul class="summary">'; blocksOf(r).forEach((b) => { detail += "<li><span>" + esc(b.label) + " · " + fmtKm(b.dist) + "</span><span>" + fmtClock(b.time * 1000) + " · " + fmtPace(b.pace) + "/km</span></li>"; }); detail += "</ul>"; }
     }
