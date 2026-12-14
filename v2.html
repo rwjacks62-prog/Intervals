@@ -2378,8 +2378,8 @@ void main(){
     if (R.tm) { const ph = R.phases.find((x) => x.type === "work" && x.n === rep.n); if (ph) R.reps[R.reps.length - 1].kmh = ph.kmh; } // treadmill (v2): new field
     R.cur = null;
   }
-  function judgeTarget(target, pace) {
-    const tol = RS.tol;
+  function judgeTarget(target, pace, tol) {
+    if (tol == null) tol = RS.tol;
     return pace < target - tol ? "fast" : pace > target + tol ? "slow" : "on";
   }
   function iOnDistance(d, t0, t1) {
@@ -2608,6 +2608,15 @@ void main(){
   // Start a new stretch at distance x and time t. bad: the GPS stretch that carries on past x is unreliable, so the new one can't be judged either.
   function qReset(x, t, bad) { R.qFrom = x; R.qAt = t; R.qNext = qMark(x); R.qVoid = !!bad; R.qFirst = false; }
   const qWord = (sg, v) => (v === "fast" ? (sg.mode === "fast" ? "Ease off" : PHRASE.fast) : PHRASE[v]);
+  // Free run race (v2, outdoors only): a pace check every 250 m against that stretch's own target, within 3 s/km either side.
+  // Spoken only when off pace, e.g. "Too fast, 3 55. Target 4 02. Ease off." The averages and the 25/50/75% calls are judged as before.
+  const RACE_CHECK_TOL = 3;
+  const raceCheck = () => !!(R && R.free && R.kind === "race" && !R.tm);
+  const raceShort = (v, target) => (v === "fast" ? "Too fast" : "Too slow") + ", target " + fmtPace(target);
+  function raceCall(v, target, pace) {
+    const head = v === "fast" ? "Too fast" : "Too slow", tail = v === "fast" ? "Ease off." : "Speed up.";
+    return head + (pace != null ? ", " + spokenPace(pace) : "") + ". Target " + spokenPace(target) + ". " + tail;
+  }
   const segAt = (m) => R.segs.find((s) => m > s.start && m <= s.end) || R.segs[R.segs.length - 1];
 
   // ---------------------------------------------------------------------
@@ -2741,7 +2750,7 @@ void main(){
       const cands = [];
       // treadmill (v2): no pace checks (the pace is the speed you set) and no "in 200 metres" (the 10-second speed call does that)
       if (!R.tm && R.halfNext != null && R.halfNext < sg.end) cands.push(["half", R.halfNext]);
-      if (!R.tm && sg.quarter && R.kind !== "race" && R.qNext < sg.end && R.qNext < R.total) cands.push(["q", R.qNext]);
+      if (!R.tm && (sg.quarter ? R.kind !== "race" : raceCheck()) && R.qNext < sg.end && R.qNext < R.total) cands.push(["q", R.qNext]);
       if (R.kmNext < R.total) cands.push(["km", R.kmNext]);
       if (!R.tm && nx && nx.key !== "easy" && R.kind !== "race" && !R.warned[R.segIdx + 1] && nx.start - 200 > sg.start) cands.push(["warn", nx.start - 200]);
       cands.push([nx ? "seg" : "finish", sg.end]);
@@ -2761,11 +2770,13 @@ void main(){
       } else if (type === "q") {
         // Spoken only when off pace. Skipped if the GPS was weak or lost during it, during strides,
         // and on the first 250 m if it reads slow (that includes getting going after pressing Start).
-        const len = pos - R.qFrom, pace = Math.round((tc - R.qAt) / 1000 / (len / 1000)), v = cJudge(sg, pace) || "on";
+        const len = pos - R.qFrom, pace = Math.round((tc - R.qAt) / 1000 / (len / 1000)), rc = raceCheck();
+        const v = (rc ? judgeTarget(sg.target, pace, RACE_CHECK_TOL) : cJudge(sg, pace)) || "on";
         const ok = !R.qVoid && len >= 150 && pace > 0 && !(R.qFirst && v === "slow");
-        if (ok) R.lastQ = { m: pos, pace: pace, v: v, word: qWord(sg, v), seq: ++R.seq };
-        if (qcHere(pos)) qcFire(pos, tc, { q: ok ? { pace: pace, v: v, word: qWord(sg, v) } : null }, fresh(tc));
-        else if (ok && v !== "on" && fresh(tc)) say(qWord(sg, v) + ". " + spokenPace(pace) + ".");
+        const word = rc ? (v === "on" ? PHRASE.on : raceCall(v, sg.target)) : qWord(sg, v);
+        if (ok) R.lastQ = { m: pos, pace: pace, v: v, word: rc ? (v === "on" ? PHRASE.on : raceShort(v, sg.target)) : qWord(sg, v), seq: ++R.seq };
+        if (qcHere(pos)) qcFire(pos, tc, { q: ok ? { pace: pace, v: v, word: word } : null }, fresh(tc));
+        else if (ok && v !== "on" && fresh(tc)) say(rc ? raceCall(v, sg.target, pace) : qWord(sg, v) + ". " + spokenPace(pace) + ".");
         qReset(pos, tc, bad);
       } else if (type === "km") {
         const k = Math.round(pos / 1000), split = (tc - R.kmAt) / 1000, avg = (tc - R.runStart) / 1000 / k;
