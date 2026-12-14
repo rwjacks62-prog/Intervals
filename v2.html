@@ -1515,6 +1515,25 @@ void main(){
     "n-ohp":     { name: "Standing dumbbell shoulder press", say: "shoulder press", cue: "Ribs down, glutes tight; press up and slightly back to straight arms", tempo: "2 s down, 1 s up", reps: 8, max: 12, rir: [1, 2], load: "pair", anim: "ohp", swap: "Back complaining? Sit with the bench upright, back on the pad." },
     "n-rdrow":   { name: "Chest-supported rear-delt row", say: "rear-delt row", cue: "Chest on the 45° bench, elbows out wide, squeeze your shoulder blades", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [1, 2], load: "pair", anim: "rdrow" },
     "n-fly":     { name: "Incline dumbbell fly", say: "incline fly", cue: "Bench at 30°, soft elbows; open wide to a chest stretch, then hug back up", tempo: "2 s down, 1 s up", reps: 10, max: 15, rir: [1, 2], load: "pair", anim: "fly" },
+    // Swap moves (added 14 Dec 2026, for swapping an exercise for one session). Each uses an existing figure
+    // (anim), the closest one to the move, until its own figure is drawn: see the cue for what to do.
+    "front":     { name: "Front raise", say: "front raise", cue: "Arms straight, lift to shoulder height in front, lower slowly", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [0, 1], load: "pair", anim: "lat" },
+    "urow":      { name: "Upright row", say: "upright row", cue: "Dumbbells close to your body, elbows lead up to chin height", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [1, 2], load: "pair", anim: "lat" },
+    "arnold":    { name: "Arnold press", say: "Arnold press", cue: "Palms facing you at the bottom, turn them out as you press up", tempo: "2 s down, 1 s up", reps: 8, max: 12, rir: [1, 2], load: "pair", anim: "ohp" },
+    "bor":       { name: "Bent-over dumbbell row", say: "bent-over row", cue: "Hinge forward, back flat, pull both dumbbells to your ribs", tempo: "1 s up, 2 s down", reps: 10, max: 12, rir: [1, 2], load: "pair", anim: "row2" },
+    "pullover":  { name: "Dumbbell pullover", say: "pullover", cue: "Lie across the bench, one dumbbell overhead, lower it behind your head, pull it back over your chest", tempo: "2 s down, 1 s up", reps: 10, max: 15, rir: [1, 2], load: "single", anim: "fly" },
+    "hcurl":     { name: "Hammer curl", say: "hammer curl", cue: "Thumbs up the whole way, elbows still at your sides", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [0, 1], load: "pair", anim: "curl" },
+    "conc":      { name: "Concentration curl", say: "concentration curl", cue: "Sit on the bench, elbow on the inside of your thigh, curl one arm at a time", tempo: "1 s up, 2 s down", reps: 10, max: 12, rir: [0, 1], per: "arm", load: "single", anim: "curl" },
+    "scurl":     { name: "Standing dumbbell curl", say: "standing curl", cue: "Stand tall, elbows at your sides, curl both dumbbells up", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [0, 1], load: "pair", anim: "curl" },
+    "dcrunch":   { name: "Dumbbell crunch", say: "crunch", cue: "Lie on the floor, dumbbell held on your chest, lift your shoulders off the floor", tempo: "1 s up, 2 s down", reps: 12, max: 15, rir: [1, 2], load: "single", anim: "deadbug" },
+    "skull":     { name: "Lying triceps extension", say: "lying triceps extension", cue: "Lie on the bench, elbows pointing up, lower the dumbbell to your forehead, straighten", tempo: "2 s down, 1 s up", reps: 10, max: 12, rir: [1, 2], load: "pair", anim: "bench" },
+    "kick":      { name: "Triceps kickback", say: "kickback", cue: "Hinge over the bench, elbow tucked by your side, straighten the arm back", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [1, 2], per: "arm", load: "single", anim: "row1" },
+    "dip":       { name: "Bench dip", say: "bench dip", cue: "Hands on the bench edge behind you, lower, then press back up", tempo: "2 s down, 1 s up", reps: 10, max: 15, rir: [1, 2], load: "none", anim: "bench" },
+    "scalf":     { name: "Seated calf raise", say: "seated calf raise", cue: "Sit on the bench, dumbbell on your knee, rise onto your toes, slow on the way down", tempo: "1 s up, 2 s down", reps: 12, max: 15, rir: [1, 2], per: "leg", load: "single", legs: true, anim: "calf" },
+    "dcalf":     { name: "Standing calf raise", say: "calf raise", cue: "Both feet flat, a dumbbell in each hand, rise onto your toes", tempo: "1 s up, 2 s down", reps: 12, max: 20, rir: [1, 2], load: "pair", legs: true, anim: "calf" },
+    "stepcalf":  { name: "Single-leg calf raise on the bench", say: "single-leg calf raise", cue: "One foot on the bench edge, heel dropping below it, then rise onto your toes", tempo: "1 s up, 2 s down", reps: 10, max: 15, rir: [1, 2], per: "leg", load: "single", legs: true, anim: "calf" },
+    "fpress":    { name: "Floor press", say: "floor press", cue: "Lie on the floor, elbows touch the floor at the bottom, press up", tempo: "2 s down, 1 s up", reps: 8, max: 12, rir: [1, 2], load: "pair", anim: "bench" },
+    "squeeze":   { name: "Squeeze press", say: "squeeze press", cue: "Press the two dumbbells together the whole way, on the flat bench", tempo: "2 s down, 1 s up", reps: 10, max: 15, rir: [1, 2], load: "pair", anim: "bench" },
     "a-split":   { old: true, name: "Rear-foot elevated split squat", say: "split squat", cue: "Back foot on the bench", reps: 8, per: "leg", load: "pair", legs: true, anim: "split" },
     "a-rdl":     { old: true, name: "Dumbbell Romanian deadlift", say: "Romanian deadlift", cue: "Push your hips back, soft knees", reps: 10, load: "pair", legs: true, anim: "rdl" },
     "b-row":     { old: true, name: "Chest-supported row", say: "chest-supported row", cue: "Face down on the incline bench", reps: 10, max: 12, load: "pair", anim: "row2" },
@@ -1536,6 +1555,49 @@ void main(){
          warm: ["Glute bridge", "90/90 hip switches", "Easy push-ups", "Arm circles"] }
   };
   const SWITCH = { leg: "Switch legs.", arm: "Switch arms.", side: "Switch sides.", hand: "Switch hands." };
+  // Swap options (for one session only): moves that work the same muscles, dumbbells and bench only. Any that are already
+  // in the session are left out, so each exercise has three (see swapOpts). The programme itself is never changed.
+  const SWAPS = {
+    "b-step": ["b-slrdl", "b-thrust", "a-split", "a-rdl"], "b-slrdl": ["b-step", "b-thrust", "a-rdl", "a-split"],
+    "a-row": ["n-rdrow", "bor", "b-row", "pullover"], "n-rdrow": ["a-row", "bor", "b-row", "pullover"],
+    "n-ohp": ["n-lat", "front", "arnold", "urow"], "n-lat": ["n-ohp", "front", "urow", "arnold"],
+    "n-curl": ["hcurl", "conc", "scurl"],
+    "n-deadbug": ["a-plank", "n-birddog", "b-march", "dcrunch"], "a-plank": ["n-deadbug", "n-birddog", "b-march", "dcrunch"],
+    "n-birddog": ["n-deadbug", "a-plank", "b-march", "dcrunch"],
+    "a-bench": ["b-incline", "n-fly", "fpress", "squeeze", "pullover"], "b-incline": ["a-bench", "n-fly", "fpress", "squeeze", "pullover"],
+    "n-fly": ["a-bench", "b-incline", "fpress", "squeeze", "pullover"],
+    "n-tri": ["skull", "kick", "dip"], "a-calf": ["scalf", "dcalf", "stepcalf"]
+  };
+  // The three swaps for an exercise in the session now (none once it's been swapped, or if it has no swaps)
+  function swapOpts(id) {
+    if (!C || !SWAPS[id] || (C.swaps || []).some((s) => s.to === id)) return [];
+    const inS = new Set(SESSIONS[C.type].pairs.flat()), taken = (C.swaps || []).map((s) => s.to);
+    return SWAPS[id].filter((x) => !inS.has(x) && !taken.includes(x)).slice(0, 3);
+  }
+  // The session's sets, with each swap applied from the set it was made at onwards (sets already done keep their move)
+  function applySwaps(sets, swaps) {
+    (swaps || []).forEach((sw) => sets.forEach((st, i) => { if (i >= sw.k && st.ex === sw.from) st.ex = sw.to; }));
+    return sets;
+  }
+  // The three options for an exercise, each with its cue; "Keep the original" closes it
+  function swapPanel(id) {
+    return '<div class="swap-panel"><p class="label">Swap for this session only</p>' +
+      swapOpts(id).map((x) => '<button type="button" class="btn wide" data-act="swap-pick" data-from="' + id + '" data-to="' + x + '">' +
+        esc(EX[x].name) + '<span class="soft"> · ' + esc(EX[x].cue) + "</span></button>").join("") +
+      '<p><button type="button" class="link-btn" data-act="swap-close">Keep the original</button></p></div>';
+  }
+  function swapPick(from, to) {
+    if (!C || !EX[to]) return;
+    const k = C.k, sw = { from: from, to: to, k: k };
+    C.swaps = (C.swaps || []).concat([sw]);
+    applySwaps(SETS, [sw]);
+    const s = suggest(to, C.week);
+    C.sug[to] = s; C.weights[to] = s.kg;
+    ui.swapAt = null;
+    saveStrength();
+    say("Swapped to " + EX[to].name + ". " + weightSpoken(to));
+    render();
+  }
 
   // The week. Each session has an id that stays with it whichever day it is moved to (see "Rearranging the week"),
   // so it keeps its details (the Thursday run keeps its strides) and its tick. "mon" and "thu" on the easy runs
@@ -3207,7 +3269,7 @@ void main(){
     return "Started before the 23 Nov update, so it can't carry on with the new exercises. " +
       (c.sets.length ? "Save and close keeps the " + c.sets.length + (c.sets.length === 1 ? " set" : " sets") + " you did." : "Nothing was logged in it.");
   }
-  let C = S.current, SETS = C && !oldLayout(C) ? buildSets(C.type, C.week) : [], sFired = {}, sTicker = null;
+  let C = S.current, SETS = C && !oldLayout(C) ? applySwaps(buildSets(C.type, C.week), C.swaps) : [], sFired = {}, sTicker = null;
   function sStart() {
     unlockAudio();
     const w = ui.sWeek || planWeek(), t = ui.sType || defaultType(w);
@@ -3231,7 +3293,7 @@ void main(){
     unlockAudio();
     if (!C) return;
     if (oldLayout(C)) { render(); return; } // can't resume on the new layout: Save and close only
-    SETS = buildSets(C.type, C.week);
+    SETS = applySwaps(buildSets(C.type, C.week), C.swaps);
     if (C.phase !== "warmup") { C.phase = "hold"; C.paused = false; }
     else { C.t0 = Date.now(); C.paused = false; sFired = {}; } // the warm-up move starts again
     saveStrength();
@@ -5417,6 +5479,8 @@ void main(){
     h += '<div class="next-card"><div class="tagline"><span class="tag-pill">' + st.tag + "</span><span>Set " + st.set + " of " + st.of + " · " + esc(doseText(ex)) + (rir ? " · " + esc(rir) : "") + "</span></div>" +
       '<h2 class="ex-name">' + esc(ex.name) + '</h2><p class="cue">' + esc(ex.cue) + "</p>" +
       '<div class="fig fig-next" data-fig="' + ex.anim + '" data-mode="demo"></div>' + stepperHtml(st.ex) + (ex.swap ? '<p class="swap">' + esc(ex.swap) + "</p>" : "") + "</div></div></div>";
+    if (!ui.confirmEnd && ui.swapAt === C.k && swapOpts(st.ex).length) h += swapPanel(st.ex);
+    else if (!ui.confirmEnd && !C.paused && swapOpts(st.ex).length) h += '<p class="swap-link"><button type="button" class="link-btn" data-act="swap-open">Swap this move for today</button></p>';
     if (ui.confirmEnd) h += liftConfirm();
     else if (hold) h += '<div class="controls last"><button type="button" class="btn primary wide" data-act="lift-go">Start set</button></div>';
     else if (rest) h += '<div class="controls two last"><button type="button" class="btn" data-act="add-rest">+15 s</button><button type="button" class="btn primary" data-act="skip-lead">Start now</button></div>';
@@ -5913,6 +5977,9 @@ void main(){
       case "plus": nudge(STEP); break;
       case "lift-end": ui.confirmEnd = true; render(); break;
       case "lift-end-cancel": ui.confirmEnd = false; render(); break;
+      case "swap-open": ui.swapAt = C.k; render(); break;
+      case "swap-close": ui.swapAt = null; render(); break;
+      case "swap-pick": swapPick(b.getAttribute("data-from"), b.getAttribute("data-to")); break;
       case "lift-end-save": hush(); sFinish(false, ""); break;
       case "copy-lift": copyText(liftSummaryText(ui.lastLift), b); break;
     }

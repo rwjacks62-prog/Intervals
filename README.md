@@ -65,6 +65,15 @@ A voice call at 25%, 50% and 75% of the main part of every run (plan and free ru
 
 Saved data: no names changed, nothing re-written. New runs add new fields only: `qs` on easy, long, race and free runs (`avg`: the three averages in s/km, `all`: the main part's overall pace, `name`: the block's name if there was a warm-up), and `q` (the three averages) on each interval. The halfway record `mid` is kept as before.
 
+## Swap a strength move for today (v2)
+
+On the screen before each set, **Swap this move for today** offers three moves that work the same muscles, using dumbbells and a bench only, and none already in that session. Picking one changes that move for the rest of today's session only; the programme is unchanged, so the original is back next time. The activity log records the move you actually did, with its own weights and history. Exercises with no matches show no swap link.
+
+- The new moves (front raise, upright row, Arnold press, bent-over row, pullover, hammer and concentration and standing curls, dumbbell crunch, lying triceps extension, kickback, bench dip, seated, standing and single-leg calf raises, floor press, squeeze press) borrow the figure of the closest existing move until their own figures are drawn. Each shows its cue on the swap list.
+- Retired moves (split squat, Romanian deadlift, hip thrust, chest-supported row, suitcase march) can be swapped in too.
+
+Saved data: no names changed, nothing re-written. Sessions can carry an optional `swaps` list while in progress; logged sets just show the move done.
+
 ## Strength layout of 23 Nov (v2)
 
 From the updated programme (`claude/strength-programme.md`, action A8):
