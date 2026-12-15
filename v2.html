@@ -3506,17 +3506,65 @@ void main(){
     const lo = Math.floor(CIRC_N / n), hi = Math.ceil(CIRC_N / n);
     return "There are " + n + " different exercises for " + (areas.length === 1 ? "this area" : "these areas") + ", so each comes up " + (lo === hi ? lo : lo + " or " + hi) + " times, never twice in a row.";
   }
-  // No weights are logged in a circuit; the plan's last weight for the move is shown as a guide
-  function circLastKg(id) { const h = EX[id] && EX[id].load !== "none" ? exHistory(id) : []; return h.length ? h[0].kg : null; }
-  function circWeightText(id) {
-    const ex = EX[id]; if (!ex || ex.load === "none") return "Bodyweight";
-    const kg = circLastKg(id);
-    return "Your choice of weight" + (kg != null ? " · last used " + fmtKg(kg) + " kg " + loadLabel(ex) : "");
+  // Weights (15 Dec 2026). Each move starts at a weight from your earlier sessions, you can change it with − and + (or type
+  // it in a rest), and the weight used is saved with the circuit. Where it comes from: the last free strength you did that
+  // move in; otherwise your plan sessions' latest weight for it, 20% lighter (to the nearest 2 kg), as 40 s non-stop is more
+  // reps than a plan set; otherwise you choose. Circuit weights stay with the circuits, so the plan's suggestions don't change.
+  function circSuggest(id) {
+    const ex = EX[id];
+    if (!ex || ex.load === "none") return { none: true, kg: null };
+    for (let i = CS.items.length - 1; i >= 0; i--) {
+      const it = CS.items[i], d = Array.isArray(it.done) ? it.done : [];
+      for (let j = d.length - 1; j >= 0; j--) if (d[j] && d[j].ex === id && typeof d[j].kg === "number") return { kg: d[j].kg, why: "Same as your last free strength, " + fmtDay(it.date) };
+    }
+    const h = exHistory(id);
+    if (h.length) {
+      const base = h[0].kg, kg = Math.max(0, Math.round(base * 0.8 / STEP) * STEP);
+      return { kg: kg, why: "Your plan weight is " + fmtKg(base) + " kg, so 20% lighter for 40 s non-stop" };
+    }
+    return { first: true, kg: null, why: "First time: pick a weight you can keep moving for 40 s" + (ex.allowZero ? ", or 0 for bodyweight" : "") };
   }
+  // Fills in a weight for every move in the session (and for one started before weights were added)
+  function circWeightsFor(c) {
+    if (!c.weights) c.weights = {};
+    if (!c.sug) c.sug = {};
+    c.list.forEach((id) => { if (!(id in c.sug)) { const s = circSuggest(id); c.sug[id] = s; c.weights[id] = s.kg; } });
+  }
+  const circKg = (id) => (CC && CC.weights ? CC.weights[id] : null);
+  const circLogKg = (id) => (EX[id] && EX[id].load !== "none" && typeof circKg(id) === "number" ? circKg(id) : null);
+  // "10 kg each hand", "Bodyweight", "Choose your weight"; short: "10 kg", "Bodyweight", "Choose"
+  function kgWords(ex, kg, short) {
+    if (!ex || ex.load === "none" || kg === 0) return "Bodyweight";
+    if (kg == null) return short ? "Choose" : "Choose your weight";
+    return fmtKg(kg) + " kg" + (short ? "" : (loadLabel(ex) ? " " + loadLabel(ex) : ""));
+  }
+  const circWeightText = (id) => kgWords(EX[id], circKg(id), false);
   function circWeightSay(id) {
-    const ex = EX[id]; if (!ex || ex.load === "none") return "Bodyweight.";
-    const kg = circLastKg(id);
-    return kg != null ? "Last used " + fmtKg(kg) + " kilos" + (ex.load === "pair" ? " each hand." : ".") : "";
+    const ex = EX[id], kg = circKg(id);
+    if (!ex || ex.load === "none" || kg === 0) return "Bodyweight.";
+    if (kg == null) return "Choose your weight.";
+    return fmtKg(kg) + " kilos" + (ex.load === "pair" ? " each hand." : ".");
+  }
+  // The weight box in a rest (and the get-ready): − and +, or type it
+  function circStepper(id) {
+    const ex = EX[id], v = circKg(id), sg = (CC.sug && CC.sug[id]) || {};
+    if (!ex || ex.load === "none") return '<p class="soft">Bodyweight</p>';
+    return '<div class="weight"><label class="label" for="cKgInput">Weight, kg ' + esc(loadLabel(ex)) + '</label><div class="stepper">' +
+      '<button type="button" class="step-btn" data-act="c-minus" aria-label="2 kilograms lighter">−</button>' +
+      '<div class="kg-wrap"><input id="cKgInput" class="kg-input" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="–" value="' + (v == null ? "" : fmtKg(v)) + '"><span class="kg-unit">kg</span></div>' +
+      '<button type="button" class="step-btn" data-act="c-plus" aria-label="2 kilograms heavier">+</button></div>' +
+      (sg.why ? '<p class="weight-note">' + esc(sg.why) + ".</p>" : "") + "</div>";
+  }
+  function circNudge(d) {
+    if (!CC) return;
+    circWeightsFor(CC);
+    const id = CC.list[CC.i];
+    if (!EX[id] || EX[id].load === "none") return;
+    let v = CC.weights[id]; if (v == null) v = 0;
+    v = Math.max(0, Math.round((v + d) * 2) / 2);
+    CC.weights[id] = v; saveCirc();
+    const inp = $("cKgInput"); if (inp) inp.value = fmtKg(v);
+    const t = $("cKgText"); if (t) t.textContent = circWeightText(id);
   }
   const circSwitchWhen = (ex) => (ex.per ? ", switch " + ex.per + "s halfway" : "");
 
@@ -3547,7 +3595,7 @@ void main(){
   function renderCircSetup() {
     document.body.setAttribute("data-phase", "idle");
     const prev = app.querySelector('.view.scroll[aria-labelledby="circTitle"]'), keepTop = prev ? prev.scrollTop : 0;
-    const U = ui.circ, n = U.list.length;
+    const U = ui.circ, n = U.list.length, sugs = {};
     let h = '<section class="view scroll free-form" aria-labelledby="circTitle">' + backLink();
     h += '<header><p class="label">Sub-41 v2 · outside the plan</p><h1 class="title" id="circTitle">Free strength</h1><p class="lede">A 30-minute circuit: ' + n +
       " exercises, 40 seconds each with 20 seconds rest. Dumbbells and a bench only. It goes in your activities, but doesn't tick off a plan session or change your plan weights.</p></header>";
@@ -3559,7 +3607,8 @@ void main(){
       '<p class="fine">Or pick as many areas as you like.</p></div>';
     h += '<div class="session"><h2 class="session-name">' + esc(circAreaText(U)) + '</h2><p class="session-sub">' + esc(circRepeatNote(U.areas)) + " A new mix each time.</p>" +
       '<ol class="steps">' + U.list.map((id, i) => '<li><span class="what">' + (i + 1) + ". " + esc(circExName(id)) + "<span>" + esc(circAreaOf(id) + (EX[id].per ? " · switch " + EX[id].per + "s halfway" : "")) +
-        '</span></span><span class="how">40 s</span></li>').join("") + "</ol>" +
+        '</span></span><span class="how">' + esc(kgWords(EX[id], (sugs[id] = sugs[id] || circSuggest(id)).kg, true)) + "</span></li>").join("") + "</ol>" +
+      '<p class="fine">Weights come from your last free strength, or your plan weights 20% lighter. Change them with − and + as you go.</p>' +
       '<p class="total">About ' + Math.round(circTotal(n) / 60) + ' minutes.</p><button type="button" class="btn small" data-act="c-mix">New mix</button></div>';
     h += '<div class="panel"><div class="panel-row"><div><p class="status">Voice cues</p><p class="status-note">A countdown at the end of every exercise and rest, and the next exercise during each rest. Test the volume first.</p></div>' +
       '<button type="button" class="btn small" data-act="test-voice-lift">Test voice</button></div></div>';
@@ -3579,7 +3628,8 @@ void main(){
     if (CC) circSaveOld(true); // an unfinished one is saved first, so nothing is lost
     const t = Date.now();
     CC = CS.current = { v: 1, id: "c" + t.toString(36), startedAt: t, w: planWeek(), whole: U.whole, areas: U.areas.slice(), list: U.list.slice(),
-                        i: 0, phase: "ready", t0: t, paused: false, pausedAt: 0, pausedMs: 0, at: t, done: [] };
+                        i: 0, phase: "ready", t0: t, paused: false, pausedAt: 0, pausedMs: 0, at: t, done: [], weights: {}, sug: {} };
+    circWeightsFor(CC);
     saveCirc();
     say("Free strength. " + CC.list.length + " exercises, 40 seconds on, 20 off. First up: " + EX[CC.list[0]].say + circSwitchWhen(EX[CC.list[0]]) + ". " + circWeightSay(CC.list[0]), true);
     circEnter();
@@ -3604,7 +3654,7 @@ void main(){
     const c = CC;
     if (c.phase === "work") {
       const s = sec == null ? CIRC_WORK : Math.min(CIRC_WORK, sec);
-      if (s >= 5) c.done.push({ ex: c.list[c.i], sec: s });
+      if (s >= 5) c.done.push({ ex: c.list[c.i], sec: s, kg: circLogKg(c.list[c.i]) });
       if (c.i >= c.list.length - 1) { circFinish(true, endT); return false; }
       c.i++; c.phase = "rest";
     } else c.phase = "work";
@@ -3677,7 +3727,7 @@ void main(){
   }
   function circFinish(complete, endT) {
     const c = CC, end = c.paused ? c.pausedAt : endT;
-    if (!complete) { const s = circPartial(c, endT); if (s >= 5) c.done.push({ ex: c.list[c.i], sec: s }); }
+    if (!complete) { const s = circPartial(c, endT); if (s >= 5) c.done.push({ ex: c.list[c.i], sec: s, kg: circLogKg(c.list[c.i]) }); }
     const rec = circRecord(c, complete, end), kept = circKeep(rec);
     CS.current = null; CC = null; saveCirc();
     clearInterval(cTicker); cTicker = null; releaseWake();
@@ -3701,6 +3751,7 @@ void main(){
     const t = Date.now(), last = CC.paused ? CC.pausedAt : (CC.at || CC.t0);
     CC.pausedMs = (CC.pausedMs || 0) + Math.max(0, t - last);
     CC.phase = "ready"; CC.t0 = t; CC.paused = false; CC.pausedAt = 0; CC.at = t;
+    circWeightsFor(CC);
     saveCirc();
     const id = CC.list[CC.i];
     say("Welcome back. Next: " + EX[id].say + circSwitchWhen(EX[id]) + ". " + circWeightSay(id), true);
@@ -3738,6 +3789,7 @@ void main(){
   }
   function renderCirc() {
     const c = CC, ph = c.phase, id = c.list[c.i], ex = EX[id], n = c.list.length, last = c.i + 1 === n;
+    circWeightsFor(c);
     document.body.setAttribute("data-phase", ph === "work" ? "work" : ph === "rest" ? "rest" : "idle");
     document.body.classList.toggle("is-paused", c.paused);
     const word = c.paused ? "Paused" : ph === "work" ? "Work" : ph === "rest" ? "Rest" : "Get ready";
@@ -3747,11 +3799,14 @@ void main(){
     if (ph === "work") {
       const nx = c.list[c.i + 1];
       h += tag + '<h1 class="ex-name">' + esc(ex.name) + '</h1><div class="fig fig-set" data-fig="' + ex.anim + '" data-mode="demo"></div>' +
-        '<p class="cue">' + esc(ex.cue) + '</p><p class="extra" id="cSide"></p><p class="soft">' + esc(circWeightText(id)) + "</p>" +
+        '<p class="cue">' + esc(ex.cue) + '</p><p class="extra" id="cSide"></p>' +
+        (ex.load !== "none" ? '<div class="set-weight"><span><strong id="cKgText">' + esc(circWeightText(id)) + '</strong></span><span class="mini">' +
+          '<button type="button" class="step-btn" data-act="c-minus" aria-label="2 kilograms lighter">−</button><button type="button" class="step-btn" data-act="c-plus" aria-label="2 kilograms heavier">+</button></span></div>'
+          : '<p class="soft">Bodyweight</p>') +
         (nx ? '<p class="soft">Then: ' + esc(circExName(nx)) + "</p>" : '<p class="soft">Last one.</p>');
     } else {
       h += '<div class="next-card"><p class="label">' + (last ? "Last one" : "Next") + "</p>" + tag + '<h2 class="ex-name">' + esc(ex.name) + '</h2><p class="cue">' + esc(ex.cue) + "</p>" +
-        '<div class="fig fig-next" data-fig="' + ex.anim + '" data-mode="demo"></div><p class="soft">' + esc(circWeightText(id)) + "</p></div>";
+        '<div class="fig fig-next" data-fig="' + ex.anim + '" data-mode="demo"></div>' + circStepper(id) + "</div>";
     }
     h += "</div></div>";
     if (ui.confirmEnd) h += circConfirm();
@@ -3769,8 +3824,9 @@ void main(){
       '<h1 class="done-title" id="doneTitle">' + (r.complete ? "Logged." : "Saved.") + "</h1>" +
       '<p class="done-meta">' + (acts && r.date ? esc(fmtDay(r.date)) + " · " : "") + "Free strength · " + esc(circAreaText(r)) + " · " + Math.max(1, Math.round((r.durationSec || 0) / 60)) + " min</p>";
     if (!r.complete) h += '<p class="fine">Ended after ' + done.length + " of " + (r.n || CIRC_N) + " exercises.</p>";
-    h += '<ul class="summary">' + done.map((x, i) => "<li><span>" + (i + 1) + ". " + esc(circExName(x.ex)) + "</span><span>" + (x.sec || 0) + " s</span></li>").join("") + "</ul>";
-    h += '<p class="done-next">40 s work, 20 s rest. No weights are logged, so your plan\'s weight suggestions stay the same.</p>';
+    h += '<ul class="summary">' + done.map((x, i) => "<li><span>" + (i + 1) + ". " + esc(circExName(x.ex)) + "</span><span>" +
+      esc((x.kg != null || (EX[x.ex] && EX[x.ex].load === "none") ? kgWords(EX[x.ex], x.kg, true) + " · " : "") + (x.sec || 0) + " s") + "</span></li>").join("") + "</ul>";
+    h += '<p class="done-next">40 s work, 20 s rest. Next time, each move starts at the weight you used today. Your plan\'s weights aren\'t changed.</p>';
     h += '<div class="done-actions"><button type="button" class="btn" data-act="copy-circ">Copy summary</button>';
     if (ui.copyText) h += '<textarea class="copy-box" id="copyBox" readonly>' + esc(ui.copyText) + "</textarea>";
     h += "</div>" + delBoxHtml();
@@ -3782,7 +3838,7 @@ void main(){
     const done = Array.isArray(r.done) ? r.done : [], mins = Math.max(1, Math.round((r.durationSec || 0) / 60));
     const lines = ["Free strength (" + circAreaText(r).toLowerCase() + "), " + fmtDay(r.date),
       mins + " min circuit: " + done.length + (r.complete ? "" : " of " + (r.n || CIRC_N)) + " exercises, 40 s work, 20 s rest. Dumbbells and bench."];
-    done.forEach((x, i) => lines.push((i + 1) + ". " + circExName(x.ex) + (x.sec && x.sec < CIRC_WORK ? " (" + x.sec + " s)" : "")));
+    done.forEach((x, i) => lines.push((i + 1) + ". " + circExName(x.ex) + (x.kg != null ? ", " + kgWords(EX[x.ex], x.kg, false) : "") + (x.sec && x.sec < CIRC_WORK ? " (" + x.sec + " s)" : "")));
     return lines.join("\n");
   }
   function openCirc(id) {
@@ -4140,7 +4196,7 @@ void main(){
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "14 Dec 2026 · Free strength";
+  const APP_VER = "15 Dec 2026 · Free strength weights";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -6364,6 +6420,8 @@ void main(){
       case "c-mix": if (ui.circ) { ui.circ.list = circBuild(ui.circ.areas); render(); } break;
       case "c-start": circStart(); break;
       case "c-pause": circPause(); break;
+      case "c-minus": circNudge(-STEP); break;
+      case "c-plus": circNudge(STEP); break;
       case "c-skip": circSkip(); break;
       case "c-end": ui.confirmEnd = true; render(); break;
       case "c-end-cancel": ui.confirmEnd = false; render(); break;
@@ -6407,9 +6465,10 @@ void main(){
       C.weights[SETS[C.k].ex] = parseKg(e.target.value); saveStrength();
       const er = $("kgErr"); if (er) er.textContent = "";
     }
+    if (e.target.id === "cKgInput" && CC) { circWeightsFor(CC); CC.weights[CC.list[CC.i]] = parseKg(e.target.value); saveCirc(); }
   });
   app.addEventListener("keydown", (e) => {
-    if (e.target.id === "kgInput" && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if ((e.target.id === "kgInput" || e.target.id === "cKgInput") && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^tm(Dist|Min|Sec)In$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); tmSave(); }
     if (/^log(Km|Min|Sec|Mins)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^f(Km|RaceKm|Reps|RepM|RepT|Rec|Min|Sec)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
