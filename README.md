@@ -6,6 +6,21 @@ Sub-41 10K training page (`index.html`).
 
 The main link (`index.html`) now opens `v2.html`. To see the original page, open `index.html?v1`.
 
+**Which version am I on?** The bottom of the v2 home page shows a version line, e.g. "Version 14 Dec 2026 · Free strength". It changes with every update (`APP_VER` in `v2.html`). A Home Screen app keeps the old version until it's fully closed (swipe it away in the app switcher) and opened again, and GitHub Pages can serve the old file for up to 10 minutes after a push.
+
+## Free strength (v2)
+
+A 30-minute circuit outside the plan. **Workouts → Free strength** (next to Free run).
+
+- Pick **Whole body**, or any mix of legs, chest, back, shoulders, biceps, triceps and core. The last pick is remembered.
+- 30 exercises, 40 s work and 20 s rest each (no rest after the last), after a 15 s get-ready: 29:55 in all. Dumbbells and a bench only (37 moves, each counted under one main area).
+- No exercise comes up twice if the areas picked have 30 or more moves between them (whole body has 37). Otherwise every move comes up the same number of times, or one more (biceps only: 4 moves, 7 or 8 times each), never twice in a row. Areas take turns, so the same muscles don't come back to back. A new mix every time, or tap **New mix**.
+- Coaching: the next exercise (with "switch legs halfway" for one-sided moves, and the plan's last weight for it as a guide) at the start of each rest; "Go"; "Switch legs/arms/sides" at 20 s on one-sided moves; "10 seconds"; 3, 2, 1 at the end of every move and rest; "Halfway" and "Last one". Pause, Start now (in a rest) and Next exercise (in a move: logged with the time done).
+- End part-way: Save and finish keeps what you did (a move 5 s or more in counts, with its time). If the page closes part-way, home shows **Unfinished: Free strength** with Resume (carries on at the move you were on, after a get-ready) or Save and close.
+- Saved in Activities as "Free strength · Whole body" (or the areas), with every move and its time, Copy summary (to paste into Strava) and Delete. It doesn't tick off a plan session, and no weights are logged, so plan weight suggestions don't change.
+
+Saved data: nothing existing is changed. Free strength is saved under its own name, `sub41-circuit-v1` (`items`: the sessions, `last`: your last pick, `current`: one in progress), so the original page never sees it. It's included in backups.
+
 ## Back up and restore (v2)
 
 At the bottom of the v2 home page, under **Your data**:
