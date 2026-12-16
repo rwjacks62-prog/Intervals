@@ -2,15 +2,25 @@
 
 Sub-41 10K training page (`index.html`).
 
-`v2.html` is the same page plus a map of your route at the end of each run (pace-coloured line, km markers, GPX export). It shares saved runs and weights with `index.html`; `index.html` is unchanged.
+`v2.html` is the same page plus a map of your route at the end of each run (pace-coloured line, km markers, GPX export), and the features below. It shares saved runs and weights with `index.html`; `index.html` is unchanged.
 
 The main link (`index.html`) now opens `v2.html`. To see the original page, open `index.html?v1`.
 
-**Which version am I on?** The bottom of the v2 home page shows a version line, e.g. "Version 15 Dec 2026 · Free strength weights". It changes with every update (`APP_VER` in `v2.html`). A Home Screen app keeps the old version until it's fully closed (swipe it away in the app switcher) and opened again, and GitHub Pages can serve the old file for up to 10 minutes after a push.
+**Which version am I on?** The bottom of the v2 home page shows a version line, e.g. "Version 16 Dec 2026 · New home, Plan and Free workout". It changes with every update (`APP_VER` in `v2.html`). A Home Screen app keeps the old version until it's fully closed (swipe it away in the app switcher) and opened again, and GitHub Pages can serve the old file for up to 10 minutes after a push.
+
+## Home, Plan, Free workout and Activities (v2, 16 Dec)
+
+- **Home:** Sub-41, the week ("Week 5 of 10") and today's sessions as you've arranged the week, with their details and Done ✓ (tap to open). On a rest day, or once today is done, it says so and shows the next session and its day. Unfinished notices stay at the top. Then two big buttons, **Continue with plan** and **Free workout**, a smaller **Activities** link, and the version line.
+- **Plan** (was Workouts): **Start today's activity** opens the start screen of the first session today not done yet, in the day's order (strength before a run on the same day, so it starts one, then the other). Padel is left out (it has Mark done). On a rest day, a padel-only day, once today is done or after the plan, it's greyed out and says why. Under it, the Run and Strength choices for any other plan session, then **This week** as before (Edit week, drag, Undo, Reset to plan, warnings, ticks, Mark done).
+- **Free workout:** **Free run** and **Free weights** (the Free strength circuit). Saved to Activities; never tick off or change a plan session.
+- **Activities:** the list from home (by plan week, newest first, open and delete), with **Your data** (back up and restore) under it. Free workouts show as "Free run · …" and "Free strength · …".
+- Back links: Plan, Free workout and Activities go to Home; Run and Strength setup go to Plan; Free run and Free strength setup go to Free workout. An activity goes back to where it was opened (Activities, or home).
+
+Saved data: nothing changed. No saved names or fields are new or re-written.
 
 ## Free strength (v2)
 
-A 30-minute circuit outside the plan. **Workouts → Free strength** (next to Free run).
+A 30-minute circuit outside the plan. **Free workout → Free weights** (next to Free run).
 
 - Pick **Whole body**, or any mix of legs, chest, back, shoulders, biceps, triceps and core. The last pick is remembered.
 - 30 exercises, 40 s work and 20 s rest each (no rest after the last), after a 15 s get-ready: 29:55 in all. Dumbbells and a bench only (37 moves, each counted under one main area).
@@ -24,7 +34,7 @@ Saved data: nothing existing is changed. Free strength is saved under its own na
 
 ## Back up and restore (v2)
 
-At the bottom of the v2 home page, under **Your data**:
+At the bottom of the **Activities** page, under **Your data** (on home until 16 Dec). After a restore the page reopens on Activities.
 
 - **Back up my data** saves everything the app keeps on the phone (every `sub41-…` item: runs, strength, padel, week changes, routes) into one file, `sub41-backup-YYYY-MM-DD.json`. On iPhone the share sheet opens so you can tap Save to Files; elsewhere the file downloads.
 - **Restore from backup** reads a backup file, shows what's in it next to what's on the phone, and only replaces your data after you confirm.
@@ -43,7 +53,7 @@ Saved data: no names changed. Treadmill runs add new fields only (`env: "treadmi
 
 ## Mark done (v2)
 
-For a run or strength session you did without the app. **Mark done** sits next to **Start** on today's sessions, beside each session not yet done on today or an earlier day in **This week** (as padel already had), and under the Start button on the Run and Strength screens ("Done it without the app? Mark done").
+For a run or strength session you did without the app. **Mark done** sits beside each session not yet done on today or an earlier day in **This week** (as padel already had), and under the Start button on the Run and Strength screens ("Done it without the app? Mark done").
 
 - Runs: date, Outdoor / Treadmill, distance and time. The plan's distance and time are filled in to change; the average pace updates as you type.
 - Strength: date and how long it took. No weights are logged, so weight suggestions still come from your last session in the app.
@@ -54,7 +64,7 @@ Saved data: no names changed. Logged sessions are saved like ones done in the ap
 
 ## Free run (v2)
 
-A one-off run outside the plan. **Workouts → Free run**.
+A one-off run outside the plan. **Free workout → Free run**.
 
 - Type: Easy, Tempo, Threshold, Intervals or Race. Distance: quick picks (3, 5, 8, 10, 12 km; 5K, 10K, half, marathon) or type any distance. Intervals: reps, rep length (distance or time) and jog recovery.
 - Every pace comes from **your current 10K time** (default 40:45, the plan goal; change it on the screen and it's remembered). With P = 10K pace: easy P + 70–100 s/km, tempo P + 20–30, threshold P + 10–15, intervals P − 10 to −5. Race: Riegel, 10K time × (distance ÷ 10)^1.06, at even pace. At 40:45 these are the plan's own paces.
