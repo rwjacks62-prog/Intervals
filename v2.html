@@ -448,6 +448,8 @@ body.locked .controls, body.locked .gps-line { visibility: hidden; }
 .kg-input { width: 4ch; min-width: 0; padding: 0; border: 0; border-bottom: 3px solid var(--fg); border-radius: 0; background: transparent; color: var(--fg); font-family: var(--font-display); font-weight: 900; font-size: 3.25rem; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .kg-input::placeholder { color: var(--fg-soft); opacity: 0.6; }
 .kg-unit { font-weight: 700; }
+.ftp-wrap { display: flex; align-items: baseline; gap: 0.35rem; font-weight: 700; }
+.ftp-input { width: 5rem; padding: 0.4rem 0.2rem; border: 2px solid var(--fg); border-radius: 0.6rem; background: transparent; color: var(--fg); font: inherit; font-weight: 800; font-size: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
 .weight-note { font-size: 0.9rem; color: var(--fg-soft); }
 .err { color: var(--warn); font-weight: 700; font-size: 0.95rem; }
 .err:empty { display: none; }
@@ -1538,6 +1540,83 @@ void main(){
   const TM_ICON = '<svg class="tm-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M2.5 19.5h15.5l3.5-2.5"/><path d="M17.5 17.2 15.6 6.5"/><path d="M13 6.5h5.5"/><circle cx="9.2" cy="4.6" r="1.7"/><path d="M8.6 8.2 6.6 12l3.3 1.2 1 3.6M8.6 8.2l3.2 2.5 2-.6M7.3 10.6l-2.6.4"/></svg>';
   const isTm = (r) => !!(r && r.env === "treadmill");
+
+  // =====================================================================
+  // WattBike (Atom) sessions: every easy, interval and long run has a bike twin, worked out from the run itself and your FTP.
+  // Quality blocks keep the length they have on the run; easy riding is BIKE_EASY times as long as the easy running, because it's gentler on the legs.
+  // =====================================================================
+  const BKEY = "sub41-bike-v1", BIKE_EASY = 1.4;
+  let BK = { ftp: 290 };
+  try { const d = JSON.parse(localStorage.getItem(BKEY) || "null"); if (d && d.ftp >= 100 && d.ftp <= 600) BK.ftp = Math.round(d.ftp); } catch (e) {}
+  const saveBike = () => { try { localStorage.setItem(BKEY, JSON.stringify(BK)); } catch (e) {} };
+  // Share of your FTP for each kind of effort: [low, high]. The order matches the run: easy, steady, threshold, race effort, then the hard intervals.
+  const BZ = {
+    warm:      { name: "Warm-up",      p: [0.55, 0.65] },
+    easy:      { name: "Easy",         p: [0.60, 0.70] },
+    steady:    { name: "Steady",       p: [0.78, 0.85] },
+    build:     { name: "Build",        p: [0.80, 1.00] },
+    threshold: { name: "Threshold",    p: [0.94, 0.98] },
+    race:      { name: "Race effort",  p: [0.99, 1.03] },
+    intervals: { name: "Hard",         p: [1.06, 1.13] },
+    rest:      { name: "Rest",         p: [0.40, 0.50] },
+    cool:      { name: "Warm-down",    p: [0.50, 0.60] },
+    spin:      { name: "Fast legs",    p: [1.15, 1.25] }
+  };
+  const r5 = (x) => Math.round(x / 5) * 5;
+  const bW = (zone) => BZ[zone].p.map((x) => r5(BK.ftp * x));
+  const bDur = (s) => { const m = Math.floor(s / 60), r = s % 60; return m ? m + " min" + (r ? " " + r + " s" : "") : r + " s"; };
+  const ZW = { threshold: "threshold", race: "race effort", intervals: "hard" };
+  function bikeIntervals(p, w) {
+    const z = ZONES[p.zone], work = p.kind === "time" ? p.work : Math.round(p.work / 1000 * z.target / 5) * 5, ph = [];
+    ph.push({ type: "warm", zone: "warm", label: "Warm-up", dur: WARMUP, spins: { at: STRIDES.slice(), len: STRIDE_LEN } });
+    for (let i = 1; i <= p.reps; i++) {
+      ph.push({ type: "work", zone: p.zone, label: "Interval " + i + " of " + p.reps, n: i, of: p.reps, dur: work });
+      if (i < p.reps) ph.push({ type: "rest", zone: "rest", label: "Rest " + i, n: i, dur: p.rest });
+    }
+    ph.push({ type: "cool", zone: "cool", label: "Warm-down", dur: COOLDOWN });
+    return { kind: "intervals", w: w, v: null, title: p.reps + " × " + bDur(work) + " " + ZW[p.zone], phases: ph, work: work, rest: p.rest, reps: p.reps };
+  }
+  function bikeCont(plan) {
+    const ph = [], allEasy = plan.segs.every((s) => s.key === "easy"), counts = {}, seen = {};
+    plan.segs.forEach((s) => { if (s.key !== "easy") counts[s.key] = (counts[s.key] || 0) + 1; });
+    plan.segs.forEach((s) => {
+      const runSecs = s.dist / 1000 * s.pace;
+      if (s.key === "easy") ph.push({ type: "easy", zone: "easy", label: "Easy", dur: Math.max(60, Math.round(runSecs * BIKE_EASY / 60) * 60) });
+      else {
+        seen[s.key] = (seen[s.key] || 0) + 1;
+        ph.push({ type: "work", zone: s.key, label: BZ[s.key].name + (counts[s.key] > 1 ? " " + seen[s.key] + " of " + counts[s.key] : ""), dur: Math.max(60, Math.round(runSecs / 30) * 30) });
+      }
+    });
+    if (allEasy) ph[0].dur = Math.max(600, Math.round(ph[0].dur / 300) * 300);
+    if (plan.strides) {
+      // the run's strides start part-way through; the bike's fast-leg bursts start the same share of the way through
+      const st = plan.strides, cyc = st.on + st.off, d = ph[0].dur;
+      let first = Math.round(d * st.from / plan.total / 30) * 30;
+      const lastEnd = first + (st.n - 1) * cyc + st.on;
+      if (lastEnd > d - 30) first -= lastEnd - (d - 30);
+      ph[0].spins = { at: Array.from({ length: st.n }, (_, k) => first + k * cyc), len: st.on };
+    }
+    const total = ph.reduce((a, p) => a + p.dur, 0), q = ph.filter((p) => p.type === "work");
+    let title = Math.round(total / 60) + " min";
+    if (!q.length) title += " easy";
+    else if (q.length === 1) title += ", " + (ph[ph.length - 1] === q[0] ? "last " : "") + bDur(q[0].dur) + " " + (q[0].zone === "build" ? "building" : BZ[q[0].zone].name.toLowerCase());
+    else title += " with " + q.length + " × " + bDur(q[0].dur) + " " + BZ[q[0].zone].name.toLowerCase();
+    if (plan.strides) title += ", " + plan.strides.n + " fast-leg bursts";
+    return { phases: ph, title: title };
+  }
+  // The bike session for a run: kind easy, intervals or long, plan week w, v the easy run's name. Race day has no bike twin (null).
+  function bikePlan(kind, w, v) {
+    let b;
+    if (kind === "intervals") b = bikeIntervals(intervalPlan(w), w);
+    else {
+      const rp = kind === "easy" ? easyPlan(w, v) : longPlan(w);
+      if (rp.kind === "race") return null;
+      b = bikeCont(rp); b.kind = kind; b.v = kind === "easy" ? v || null : null; b.w = w;
+    }
+    b.total = b.phases.reduce((a, p) => a + p.dur, 0);
+    return b;
+  }
+  const bikeFor = (it, w) => (it.t === "easy" ? bikePlan("easy", Math.min(Math.max(1, w), 10), it.v) : it.t === "intervals" ? bikePlan("intervals", Math.min(Math.max(1, w), 10)) : it.t === "long" ? bikePlan("long", Math.min(Math.max(1, w), 10)) : null);
 
   // Strength (programme approved 16 Nov 2026, updated 23 Nov: two 30-minute sessions; see claude/strength-programme.md)
   // Each move: reps = bottom of the range, max = top. rir = reps to keep in reserve. Double progression: top of the range on every set, then +2 kg.
@@ -3166,6 +3245,255 @@ void main(){
     return it ? it.v : "mon";
   }
 
+  // =====================================================================
+  // WattBike engine: timed blocks, each with a watt target, coached by voice and beeps. The page can't read the bike,
+  // so you watch the watts on its screen; the page keeps the time and tells you the target.
+  // =====================================================================
+  let B = null, bTicker = null;
+  const bNowW = (ph, el) => r5(ph.lo + (ph.hi - ph.lo) * Math.min(1, Math.max(0, el / ph.dur)));
+  const bBand = (ph) => (ph.zone === "build" ? ph.lo + " rising to " + ph.hi + " W" : ph.lo + "–" + ph.hi + " W");
+  const bSay = (ph) => (ph.zone === "build" ? "from " + ph.lo + " up to " + ph.hi + " watts" : "between " + ph.lo + " and " + ph.hi + " watts");
+  function bStartText(ph) {
+    if (ph.type === "warm") return "Warm-up. Easy spin, " + bSay(ph) + "." + (ph.spins ? " Four fast-leg bursts come from " + Math.round(ph.spins.at[0] / 60) + " minutes." : "");
+    if (ph.type === "easy") return "Easy. Keep it " + bSay(ph) + ".";
+    if (ph.type === "work") return ph.label + ". Target " + bSay(ph) + ".";
+    if (ph.type === "rest") return "Rest. Spin easy, " + bSay(ph) + ".";
+    return "Warm-down. Easy spin, " + bSay(ph) + ".";
+  }
+  function bStart() {
+    const { kind, w } = runPlanFor(), v = kind === "easy" ? (ui.rVar || defaultEasyVar()) : null, plan = bikePlan(kind, w, v);
+    if (!plan) return;
+    unlockAudio();
+    const t = Date.now();
+    const phases = plan.phases.map((p) => { const wt = bW(p.zone); return Object.assign({}, p, { lo: wt[0], hi: wt[1] }); });
+    B = { w: w, kind: kind, v: plan.v, title: plan.title, ftp: BK.ftp, phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, fired: {}, done: false, log: [], note: null, noteUntil: 0 };
+    stopGps();
+    say("Start workout. " + bStartText(phases[0]), true);
+    beep(1320, 0.3, 0.3);
+    requestWake();
+    ui.view = "bike"; ui.confirmEnd = false;
+    setLock(true);
+    clearInterval(bTicker);
+    bTicker = setInterval(bTickRun, 250);
+    render();
+  }
+  function bTickRun() {
+    if (!B || B.done) return;
+    const t = Date.now();
+    if (!B.paused) bTick(t);
+    if (B && !B.done) paintBike(t);
+  }
+  function bTick(t) {
+    for (let g = 0; g < 80 && B && !B.done; g++) {
+      const p = B.phases[B.i];
+      if (t - B.phaseStart >= p.dur * 1000) { bFinishPhase(B.phaseStart + p.dur * 1000, false); continue; }
+      break;
+    }
+    if (!B || B.done) return;
+    const ph = B.phases[B.i], el = (t - B.phaseStart) / 1000, nx = B.phases[B.i + 1];
+    const at = (key, sec, fn) => { if (el >= sec && !B.fired[key]) { B.fired[key] = true; if (el - sec < 4) fn(); } };
+    if (ph.spins) {
+      const n = ph.spins.at.length, sp = bW("spin");
+      ph.spins.at.forEach((s, k) => {
+        at("s" + k, s, () => { say("Fast legs " + (k + 1) + " of " + n + ". Go.", true); beep(1320, 0.2, 0.25); });
+        at("e" + k, s + ph.spins.len, () => say("Ease off.", true));
+      });
+    }
+    if (nx && nx.type === "work") {
+      at("t10", ph.dur - 10, () => say((nx.n ? "Interval " + nx.n : nx.label) + " in 10 seconds.", true));
+      [3, 2, 1].forEach((k) => at("c" + k, ph.dur - k, () => { say(String(k), true); beep(880, 0.12, 0.25); }));
+    }
+    if (ph.type === "work" && ph.zone !== "build" && ph.dur >= 240) at("half", ph.dur / 2, () => say("Halfway. Keep it " + bSay(ph) + ".", true));
+    if (ph.type === "work" && ph.dur >= 120) at("l30", ph.dur - 30, () => say("Thirty seconds. Hold it.", true));
+    if (ph.zone === "build") for (let k = 1; k * 120 < ph.dur - 60; k++) at("b" + k, k * 120, () => say("Now about " + bNowW(ph, k * 120) + " watts.", true));
+    if (ph.type === "easy" && ph.dur >= 900) for (let k = 1; k * 600 < ph.dur - 120; k++) at("m" + k, k * 600, () => say(k * 10 + " minutes in this block. " + spokenTime(ph.dur - k * 600) + " to go.", true));
+  }
+  function bFinishPhase(endT, skipped) {
+    const ph = B.phases[B.i];
+    B.log.push({ label: ph.label, type: ph.type, zone: ph.zone, lo: ph.lo, hi: ph.hi, plan: ph.dur, act: Math.max(0, Math.round((endT - B.phaseStart) / 1000)), skipped: !!skipped });
+    B.i++;
+    const late = Date.now() - endT > 5000;
+    if (B.i >= B.phases.length) {
+      if (!late) { say("End workout.", true); beep(660, 0.15, 0.25); setTimeout(() => beep(990, 0.4, 0.3), 180); }
+      bFinish(endT, true);
+      return;
+    }
+    const nx = B.phases[B.i];
+    B.phaseStart = endT; B.fired = {};
+    if (!late) { say(bStartText(nx), true); if (nx.type === "work") beep(1320, 0.35, 0.3); else beep(523, 0.3, 0.25); }
+    if (ui.view === "bike") renderBike();
+  }
+  function bPause() {
+    if (!B || B.done) return;
+    unlockAudio();
+    if (B.paused) { B.phaseStart += Date.now() - B.pauseAt; B.paused = false; say("Resume.", true); }
+    else { B.paused = true; B.pauseAt = Date.now(); say("Paused.", true); }
+    renderBike();
+  }
+  function bSkip() {
+    if (!B || B.done || B.paused) return;
+    unlockAudio();
+    bFinishPhase(Date.now(), true);
+  }
+  function bFinish(endT, complete) {
+    if (!complete) {
+      const ph = B.phases[B.i];
+      if (ph) { const act = Math.max(0, Math.round(((B.paused ? B.pauseAt : endT) - B.phaseStart) / 1000)); if (act > 0) B.log.push({ label: ph.label, type: ph.type, zone: ph.zone, lo: ph.lo, hi: ph.hi, plan: ph.dur, act: act, partial: true }); }
+    }
+    B.done = true;
+    clearInterval(bTicker); bTicker = null;
+    releaseWake(); setLock(false);
+    const dur = B.log.reduce((a, x) => a + x.act, 0);
+    let rec = null;
+    if (dur >= 60) rec = { kind: B.kind, v: B.v, bike: true, date: new Date(B.startedAt).toISOString(), w: B.w, title: "Bike: " + B.title, dur: dur, dist: null, complete: complete, ftp: B.ftp, bk: B.log };
+    if (rec) { RS.history.push(rec); RS.history = RS.history.slice(-RUN_KEEP); saveRuns(); }
+    ui.lastRun = rec; ui.lastRoute = null; ui.hl = null; ui.view = rec ? "runDone" : "home"; ui.confirmEnd = false; ui.copyText = null;
+    ui.doneFrom = "finish"; ui.gpx = null; ui.gpxMsg = "";
+    B = null;
+    render();
+  }
+  function bDiscard() {
+    if (B) B.done = true;
+    clearInterval(bTicker); bTicker = null;
+    releaseWake(); setLock(false); hush();
+    B = null; ui.view = "home"; ui.confirmEnd = false;
+    render();
+  }
+
+  // ----- WattBike screens -----
+  const bkOf = (r) => (Array.isArray(r.bk) ? r.bk : []);
+  const envSeg = () => '<div class="field"><span class="label" id="envLbl">Where</span><div class="seg" role="group" aria-labelledby="envLbl">' +
+    [["outdoor", "Outdoor"], ["treadmill", "Treadmill"], ["bike", "WattBike"]].map(([e, l]) => '<button type="button" data-act="renv" data-e="' + e + '" aria-pressed="' + (ui.rEnv === e) + '">' + l + "</button>").join("") + "</div></div>";
+  function bikeSteps(bp) {
+    const w = (z) => { const x = bW(z); return z === "build" ? x[0] + " rising to " + x[1] + " W" : x[0] + "–" + x[1] + " W"; };
+    let h = '<ol class="steps">';
+    if (bp.kind === "intervals") {
+      h += '<li><span class="what">Warm-up<span>' + w("warm") + ", with 4 × 20 s fast legs (" + w("spin") + ") from 8 min</span></span><span class=\"how\">12 min</span></li>" +
+        '<li><span class="what">' + bp.reps + " intervals of " + esc(bDur(bp.work)) + "<span>" + w(bp.phases[1].zone) + ", " + esc(ZW[bp.phases[1].zone]) + '</span></span><span class="how">' + bp.reps + " × " + esc(bDur(bp.work)) + "</span></li>" +
+        '<li><span class="what">Rest<span>Spin easy, ' + w("rest") + '</span></span><span class="how">' + esc(bDur(bp.rest)) + "</span></li>" +
+        '<li><span class="what">Warm-down<span>Easy spin, ' + w("cool") + '</span></span><span class="how">8 min</span></li>';
+    } else {
+      bp.phases.forEach((p) => {
+        const sp = p.spins && p.type === "easy" ? "; " + p.spins.at.length + " × 20 s fast legs (" + w("spin") + ") from " + Math.round(p.spins.at[0] / 60) + " min, 40 s easy between" : "";
+        h += '<li><span class="what">' + esc(p.label) + "<span>" + w(p.zone) + sp + '</span></span><span class="how">' + esc(bDur(p.dur)) + "</span></li>";
+      });
+    }
+    return h + "</ol>";
+  }
+  function renderBikeSetup() {
+    document.body.setAttribute("data-phase", "idle");
+    const { kind, w } = runPlanFor(), v = kind === "easy" ? (ui.rVar || defaultEasyVar()) : null, wk = Math.min(planWeek(), 10), pre = beforePlan(), bp = bikePlan(kind, w, v);
+    let opts = "";
+    for (let i = 1; i <= 10; i++) opts += '<option value="' + i + '"' + (i === w ? " selected" : "") + ">Week " + i + (isLight(i) ? " · lighter" : i === 10 ? " · race" : "") + (i === wk && !pre ? " (now)" : "") + "</option>";
+    let h = '<section class="view scroll" aria-labelledby="runTitle">' + backLink();
+    h += '<header><p class="label">Sub-41 plan · Week ' + w + '</p><h1 class="title" id="runTitle">WattBike</h1></header>';
+    h += '<div class="seg" role="group" aria-label="Session type">' +
+      [["easy", "Easy"], ["intervals", "Intervals"], ["long", w === 10 ? "Race" : "Long"]].map(([k, l]) => '<button type="button" data-act="rkind" data-k="' + k + '" aria-pressed="' + (kind === k) + '">' + l + "</button>").join("") + "</div>" + envSeg();
+    h += '<div class="fields"><div class="field"><label class="label" for="rWeekSel">Plan week</label><div class="select-wrap"><select id="rWeekSel">' + opts + "</select></div></div>";
+    if (kind === "easy") {
+      const m = wkDays(w), same = m.e1 === m.e2, ev = [["mon", m.e1, "Easy"], ["thu", m.e2, "Strides"]].sort((a, b) => a[1] - b[1]);
+      h += '<div class="field"><span class="label" id="varLbl">' + (same ? "Ride" : "Day") + '</span><div class="seg" role="group" aria-labelledby="varLbl">' +
+        ev.map((x) => '<button type="button" data-act="rvar" data-v="' + x[0] + '" aria-pressed="' + (v === x[0]) + '">' + (same ? x[2] : DAYS3[x[1]]) + "</button>").join("") + "</div></div>";
+    }
+    h += "</div>";
+    h += '<div class="session">';
+    if (!bp) h += '<h2 class="session-name">Race day</h2><p class="session-sub">The race is the session, and it is a run, so there is no bike version.</p>';
+    else {
+      const sub = kind === "intervals" ? "The same session as the run. Each interval lasts as long as the run version does at its target pace, and the rest is the same length. Targets are shares of your FTP."
+        : "Quality blocks last as long as they do on the run. Easy riding takes " + BIKE_EASY + " times as long as easy running, for a similar aerobic load with less pounding on your legs. Targets are shares of your FTP.";
+      h += '<h2 class="session-name">' + esc(bp.title) + '</h2><p class="session-sub">' + esc(sub) + "</p>" + bikeSteps(bp) + '<p class="total">About ' + Math.round(bp.total / 60) + " minutes in total.</p>";
+    }
+    h += "</div>";
+    h += '<div class="panel"><div class="panel-row"><div><p class="status">Your FTP</p><p class="status-note">Every target is a share of this. Change it after a new test.</p></div>' +
+      '<div class="ftp-wrap"><input id="ftpIn" class="ftp-input" type="number" inputmode="numeric" min="100" max="600" step="5" value="' + BK.ftp + '" aria-label="FTP in watts"><span>W</span></div></div></div>';
+    h += '<div class="panel"><div class="panel-row"><div><p class="status">Voice cues</p><p class="status-note">Through your headphones or the phone speaker. Test the volume first.</p></div>' +
+      '<button type="button" class="btn small" data-act="test-voice-bike">Test voice</button></div></div>';
+    h += '<p class="fine">The page can\'t read your WattBike, so watch the watts on the bike\'s screen. The page times each block and calls the target. Keep it open with the screen on for the whole session: if the screen locks, the timer and voice stop.</p>';
+    h += '<div class="sticky-bar">' + (wakeWontWork() ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(WAKE_WARN) + "</p>" : "") +
+      '<button type="button" class="btn primary wide" data-act="bike-start"' + (bp ? "" : " disabled") + ">Start " + (kind === "intervals" ? "bike intervals" : kind === "easy" ? "easy ride" : "long ride") + "</button></div></section>";
+    app.innerHTML = h;
+  }
+  function bNextText(i) {
+    const nx = B.phases[i + 1];
+    if (!nx) return "Then you're done.";
+    return "Next: " + esc(nx.label.toLowerCase()) + " <span>· " + esc(bDur(nx.dur)) + ", " + esc(bBand(nx)) + "</span>";
+  }
+  function bControls() {
+    if (ui.confirmEnd) {
+      return '<div class="confirm"><p class="q">End this workout?</p><button type="button" class="btn primary" data-act="bike-end-save">Save and finish</button>' +
+        '<button type="button" class="btn" data-act="bike-end-discard">Discard</button><button type="button" class="link-btn" data-act="bike-end-cancel">Keep going</button></div>';
+    }
+    return '<div class="controls three"><button type="button" class="btn" data-act="bike-pause">' + (B.paused ? "Resume" : "Pause") + "</button>" +
+      '<button type="button" class="btn" data-act="bike-skip"' + (B.paused ? " disabled" : "") + '>Skip</button><button type="button" class="btn" data-act="bike-end">End</button></div>' +
+      '<div class="gps-line"><span></span><button type="button" class="link-btn" data-act="lock">Lock screen</button></div>';
+  }
+  function renderBike() {
+    const ph = B.phases[B.i], total = B.phases.reduce((a, p) => a + p.dur, 0);
+    document.body.setAttribute("data-phase", ph.type === "work" ? "work" : ph.type === "rest" ? "rest" : "idle");
+    document.body.classList.toggle("is-paused", B.paused);
+    const segs = B.phases.map((p, k) => '<span class="' + (p.type === "work" ? "w " : "") + (k < B.i ? "done" : k === B.i ? "now" : "") + '" style="flex:' + (p.dur / total).toFixed(4) + '"></span>').join("");
+    let h = '<section class="view run" aria-label="WattBike session"><header class="run-top"><span class="run-title">Week ' + B.w + " · " + esc(B.title) + '</span><span class="meta" id="totalClock"></span></header>';
+    h += '<div class="segs" aria-hidden="true">' + segs + '</div><p class="banner" id="banner" hidden></p>';
+    h += '<div class="stage"><div class="stage-inner"><h1 class="phase-name">' + esc(ph.label) + '</h1><p class="phase-sub" id="phaseSub"></p>';
+    h += '<div class="count" id="big" aria-hidden="true"></div><div class="bar" aria-hidden="true"><div id="barFill"></div></div><p class="detail" id="detail"></p>';
+    h += '<div class="pace-row"><div class="pace-box"><span class="label">Target</span><span class="pace-val window" id="bTarget">–</span></div>' +
+      '<div class="pace-box"><span class="label">Session left</span><span class="pace-val" id="bLeft">–</span></div></div>';
+    h += '<p class="next">' + bNextText(B.i) + "</p></div></div>";
+    h += bControls() + "</section>";
+    app.innerHTML = h;
+    paintBike(Date.now());
+  }
+  const B_SUB = { warm: "Easy spin", easy: "Easy and conversational", rest: "Spin easy", cool: "Easy spin" };
+  const B_EFFORT = { threshold: "Threshold effort", race: "Race effort", intervals: "Hard effort", steady: "Steady effort", build: "Build steadily" };
+  function paintBike(t) {
+    if (!B || B.done || ui.view !== "bike") return;
+    const tt = B.paused ? B.pauseAt : t, ph = B.phases[B.i], el = Math.max(0, (tt - B.phaseStart) / 1000), left = Math.max(0, ph.dur - el);
+    let sub = ph.type === "work" ? B_EFFORT[ph.zone] || "Hold it" : B_SUB[ph.type] || "";
+    if (ph.spins) {
+      const sp = ph.spins, k = sp.at.findIndex((x) => el < x + sp.len);
+      if (k === -1) sub = ph.type === "warm" ? "Easy. Interval 1 is next." : "Strides done. Easy spin to the finish.";
+      else if (el >= sp.at[k]) sub = "Fast legs " + (k + 1) + " of " + sp.at.length + ": ease off in " + Math.ceil(sp.at[k] + sp.len - el) + " s";
+      else sub = (k === 0 ? "Easy spin. Fast legs start in " : "Easy. Fast legs " + (k + 1) + " in ") + fmtClock((sp.at[k] - el) * 1000);
+    }
+    if (B.paused) sub = "Paused";
+    let after = 0; for (let i = B.i + 1; i < B.phases.length; i++) after += B.phases[i].dur;
+    const done = B.log.reduce((a, x) => a + x.act, 0);
+    const set = (id, v, html) => { const e = $(id); if (!e) return; if (html) { if (e.innerHTML !== v) e.innerHTML = v; } else if (e.textContent !== v) e.textContent = v; };
+    set("big", fmtClock(left * 1000), true);
+    set("phaseSub", sub);
+    set("detail", fmtClock(el * 1000) + " into this block · " + (ph.zone === "build" ? "target climbs from " + ph.lo + " to " + ph.hi + " W" : "hold " + ph.lo + "–" + ph.hi + " W"));
+    set("bTarget", ph.zone === "build" ? "~" + bNowW(ph, el) + "<small> W</small>" : ph.lo + "–" + ph.hi + "<small> W</small>", true);
+    set("bLeft", fmtClock((left + after) * 1000), true);
+    set("totalClock", fmtClock((done + el) * 1000));
+    const fill = $("barFill"); if (fill) fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, el / ph.dur)).toFixed(4) + ")";
+    const bn = $("banner");
+    if (bn) { const msg = (B.note && t < B.noteUntil ? B.note : "") || (wakeAtRisk() ? WAKE_MSG : ""); bn.hidden = !msg; if (bn.textContent !== msg) bn.textContent = msg; }
+  }
+  function bikeSummaryText(r) {
+    const lines = ["Sub-41 WattBike: week " + r.w + ", " + r.title + ", " + fmtDay(r.date), "Total " + fmtClock(r.dur * 1000) + (r.ftp ? ", FTP " + r.ftp + " W" : "")];
+    bkOf(r).forEach((x) => lines.push(x.label + ": " + fmtClock(x.act * 1000) + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "") + ", target " + (x.zone === "build" ? x.lo + " rising to " + x.hi : x.lo + "–" + x.hi) + " W"));
+    return lines.join("\n");
+  }
+  function renderBikeDone() {
+    const r = ui.lastRun, past = ui.doneFrom === "runs", acts = ui.doneFrom === "acts";
+    document.body.setAttribute("data-phase", "done");
+    let h = '<section class="view done" aria-labelledby="doneTitle">' + (past ? '<button type="button" class="link-btn back" data-act="back-runs">‹ Runs</button>' :
+      acts ? '<button type="button" class="link-btn back" data-act="back-acts">‹ Activities</button>' : "") +
+      '<h1 class="done-title" id="doneTitle">' + (r.complete ? "Done." : "Saved.") + "</h1>";
+    h += '<p class="done-meta">' + (past || acts ? esc(fmtDay(r.date)) + " · " : "") + "Week " + r.w + " · " + esc(r.title) + "</p>";
+    h += "<p><strong>" + fmtClock(r.dur * 1000) + "</strong> on the WattBike" + (r.ftp ? " · FTP " + r.ftp + " W" : "") + "</p>";
+    h += '<ul class="summary">' + bkOf(r).map((x) => "<li><span>" + esc(x.label + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "")) + "</span><span>" + fmtClock(x.act * 1000) + " · " +
+      (x.zone === "build" ? x.lo + "→" + x.hi : x.lo + "–" + x.hi) + " W</span></li>").join("") + "</ul>";
+    h += '<p class="fine">The page can\'t read the bike, so this saves the time in each block and its target watts.</p>';
+    h += '<div class="done-actions"><button type="button" class="btn" data-act="copy-run">Copy summary</button>';
+    if (ui.copyText) h += '<textarea class="copy-box" id="copyBox" readonly>' + esc(ui.copyText) + "</textarea>";
+    h += "</div>" + delBoxHtml();
+    h += '<div class="sticky-bar">' + (past ? '<button type="button" class="btn primary wide" data-act="back-runs">Back to runs</button><button type="button" class="link-btn" data-act="home" style="width:100%">Back to home</button>'
+      : acts ? '<button type="button" class="btn primary wide" data-act="back-acts">‹ Activities</button>'
+      : '<button type="button" class="btn primary wide" data-act="home">Back to home</button>') + "</div></section>";
+    app.innerHTML = h;
+  }
+
   // Touch lock
   let holdTimer = null;
   function setLock(on) { ui.locked = on; $("lock").hidden = !on; document.body.classList.toggle("locked", on); }
@@ -3174,11 +3502,11 @@ void main(){
     e.preventDefault();
     unlockBtn.classList.add("holding");
     clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => { unlockBtn.classList.remove("holding"); setLock(false); if (ui.view === "run") renderRun(); }, 800);
+    holdTimer = setTimeout(() => { unlockBtn.classList.remove("holding"); setLock(false); if (ui.view === "run") renderRun(); else if (ui.view === "bike" && B) renderBike(); }, 800);
   });
   ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => unlockBtn.addEventListener(ev, () => { clearTimeout(holdTimer); unlockBtn.classList.remove("holding"); }));
   unlockBtn.addEventListener("contextmenu", (e) => e.preventDefault());
-  unlockBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLock(false); if (ui.view === "run") renderRun(); } });
+  unlockBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLock(false); if (ui.view === "run") renderRun(); else if (ui.view === "bike" && B) renderBike(); } });
 
   // =====================================================================
   // Strength engine
@@ -4197,7 +4525,7 @@ void main(){
   }
   function backToRuns() {
     ui.view = "runSetup"; ui.lastRun = null; ui.lastRoute = null; ui.hl = null; ui.copyText = null; ui.gpx = null; ui.gpxMsg = ""; ui.doneFrom = null;
-    mapReset(); if (ui.rEnv !== "treadmill") startGps(); render();
+    mapReset(); if (ui.rEnv === "outdoor") startGps(); render();
     const t = $("rHistTitle"); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start" });
   }
   function render() {
@@ -4212,6 +4540,7 @@ void main(){
       case "runSetup": return renderRunSetup();
       case "freeSetup": return ui.free ? renderFree() : (ui.view = "home", renderHome());
       case "run": return R ? renderRun() : (ui.view = "home", renderHome());
+      case "bike": return B ? renderBike() : (ui.view = "home", renderHome());
       case "runDone": return ui.lastRun ? renderRunDone() : (ui.view = "home", renderHome());
       case "liftSetup": return renderLiftSetup();
       case "lift": return C ? renderLift() : (ui.view = "home", renderHome());
@@ -4234,6 +4563,10 @@ void main(){
 
   // ----- Home -----
   function itemSub(it, w) {
+    const s = itemSub0(it, w), bp = bikeFor(it, w);
+    return bp ? s + " · WattBike " + Math.round(bp.total / 60) + " min" : s;
+  }
+  function itemSub0(it, w) {
     if (it.t === "strength") return SESSIONS[it.s].focus + ". Up to " + sessMins(it.s, w) + " min, voice-coached";
     if (it.t === "easy") { const p = easyPlan(w, it.v); return "About " + Math.round(contEst(p) / 60) + " min at 5:15–5:45/km"; }
     if (it.t === "intervals") return "About " + Math.round(iEst(intervalPlan(w)) / 60) + " min with warm-up and warm-down";
@@ -4245,7 +4578,7 @@ void main(){
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "16 Dec 2026 · New home, Plan and Free workout";
+  const APP_VER = "20 Dec 2026 · WattBike sessions";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -4262,7 +4595,7 @@ void main(){
   function allActs() {
     const out = [];
     RS.history.forEach((r) => { const avg = runAvg(r), tm = isTm(r), est = tm && r.tm && r.tm.ask ? "~" : ""; out.push({ k: "run", id: r.date, date: r.date, w: okWeek(r.w, r.date), dist: r.dist || 0, title: r.title || "Run", tm: tm,
-      sub: [dayText(r.date), tm ? "Treadmill" : "Outdoor", isManual(r) ? "Manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", avg ? est + fmtPace(avg) + "/km" : ""] }); });
+      sub: [dayText(r.date), r.bike ? "WattBike" : tm ? "Treadmill" : "Outdoor", isManual(r) ? "Manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", avg ? est + fmtPace(avg) + "/km" : ""] }); });
     S.sessions.forEach((x) => out.push({ k: "lift", id: liftKey(x), date: x.date || "", w: okWeek(x.week, x.date), title: sessName(x),
       sub: [dayText(x.date), "Strength", isManual(x) ? "Manual" : "", x.durationSec != null ? Math.max(1, Math.round(x.durationSec / 60)) + " min" : ""] }));
     PD.items.forEach((p) => out.push({ k: "padel", id: p.id, date: p.date, w: p.w, title: "Padel", sub: [dayText(p.date), "Padel"] }));
@@ -4386,7 +4719,7 @@ void main(){
     const L = ui.log, from = L ? L.from : "home";
     ui.log = null;
     ui.view = from === "runSetup" || from === "liftSetup" || from === "plan" ? from : "home";
-    if (ui.view === "runSetup" && ui.rEnv !== "treadmill") startGps();
+    if (ui.view === "runSetup" && ui.rEnv === "outdoor") startGps();
     render();
   }
   // The distance and time as typed: { km, secs }, either of them null if not valid yet
@@ -4659,6 +4992,7 @@ void main(){
     return h + "</ol>";
   }
   function renderRunSetup() {
+    if (ui.rEnv === "bike") return renderBikeSetup();
     document.body.setAttribute("data-phase", "idle");
     const { kind, w, p } = runPlanFor(), tol = RS.tol, gs = gpsSummary(), wk = Math.min(planWeek(), 10), pre = beforePlan(), tm = ui.rEnv === "treadmill";
     let opts = "";
@@ -4669,7 +5003,7 @@ void main(){
       [["easy", "Easy"], ["intervals", "Intervals"], ["long", w === 10 ? "Race" : "Long"]].map(([k, l]) => '<button type="button" data-act="rkind" data-k="' + k + '" aria-pressed="' + (kind === k) + '">' + l + "</button>").join("") + "</div>";
     // Where (v2): Outdoor (the default) or Treadmill, for every run type
     h += '<div class="field"><span class="label" id="envLbl">Where</span><div class="seg" role="group" aria-labelledby="envLbl">' +
-      [["outdoor", "Outdoor"], ["treadmill", "Treadmill"]].map(([e, l]) => '<button type="button" data-act="renv" data-e="' + e + '" aria-pressed="' + ((tm ? "treadmill" : "outdoor") === e) + '">' + (e === "treadmill" ? TM_ICON : "") + l + "</button>").join("") + "</div></div>";
+      [["outdoor", "Outdoor"], ["treadmill", "Treadmill"], ["bike", "WattBike"]].map(([e, l]) => '<button type="button" data-act="renv" data-e="' + e + '" aria-pressed="' + ((tm ? "treadmill" : "outdoor") === e) + '">' + (e === "treadmill" ? TM_ICON : "") + l + "</button>").join("") + "</div></div>";
     h += '<div class="fields"><div class="field"><label class="label" for="rWeekSel">Plan week</label><div class="select-wrap"><select id="rWeekSel">' + opts + "</select></div></div>";
     if (kind === "easy") {
       // One button per easy run, named by its day in your week; if both are on the same day, "Easy" and "Strides"
@@ -4773,9 +5107,9 @@ void main(){
     h += '<p class="hint">Tap a run to open its finish screen: splits, map and summary.</p><ul class="run-list">';
     hs.forEach((r) => {
       const avg = runAvg(r), est = isTm(r) && r.tm && r.tm.ask ? "~" : "";
-      const sub = [isTm(r) ? '<span class="tm-tag">' + TM_ICON + "Treadmill</span>" : "Outdoor"].concat([isManual(r) ? "manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", withMap.has(r.date) ? "map" : ""].filter(Boolean).map(esc)).join(" · ");
+      const sub = [r.bike ? "WattBike" : isTm(r) ? '<span class="tm-tag">' + TM_ICON + "Treadmill</span>" : "Outdoor"].concat([isManual(r) ? "manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", withMap.has(r.date) ? "map" : ""].filter(Boolean).map(esc)).join(" · ");
       h += '<li><button type="button" class="run-row" data-act="open-run" data-id="' + esc(r.date) + '"><span class="rr-main"><span class="rr-title">' + esc(fmtDay(r.date)) + " · " + esc(r.title || "Run") + '</span>' +
-        (sub ? '<span class="rr-sub">' + sub + "</span>" : "") + rrQs(r) + '</span><span class="rr-pace">' + (avg ? (isTm(r) && r.tm && r.tm.ask ? "~" : "") + fmtPace(avg) + "/km" : "–") + ' ›</span></button></li>';
+        (sub ? '<span class="rr-sub">' + sub + "</span>" : "") + rrQs(r) + '</span><span class="rr-pace">' + (r.bike ? "Bike" : avg ? (isTm(r) && r.tm && r.tm.ask ? "~" : "") + fmtPace(avg) + "/km" : "–") + ' ›</span></button></li>';
     });
     return h + "</ul></section>";
   }
@@ -5345,6 +5679,7 @@ void main(){
     return qsText(x.avg, x.all, sep, x.name ? String(x.name) + " average at " : null);
   }
   function runSummaryText(r) {
+    if (r.bike) return bikeSummaryText(r);
     const lines = [isFree(r) ? "Sub-41 free run (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): " + r.free.name + ", " + fmtDay(r.date) :
       "Sub-41 " + (isInt(r) ? "intervals" : runKind(r) + " run") + " (" + (isTm(r) ? "Treadmill" : "Outdoor") + "): week " + r.w + ", " + r.title + ", " + fmtDay(r.date)];
     if (isFree(r) && r.free.t10) lines.push("Paces from a 10K time of " + fmtClock(r.free.t10 * 1000));
@@ -5446,6 +5781,7 @@ void main(){
     return lines;
   }
   function renderRunDone() {
+    if (ui.lastRun && ui.lastRun.bike) return renderBikeDone();
     const r = ui.lastRun, route = ui.lastRoute && ui.lastRoute.id === r.date ? ui.lastRoute : null, past = ui.doneFrom === "runs", acts = ui.doneFrom === "acts";
     document.body.setAttribute("data-phase", "done");
     // with a route, each rep or km is a button that shows that stretch on the map
@@ -6194,7 +6530,7 @@ void main(){
     const key = delKey(), kind = key ? key.slice(0, key.indexOf(":")) : "";
     if (!key || ui.delAsk !== key) return '<button type="button" class="btn danger" data-act="del-ask" style="width:100%">Delete activity</button>';
     const hasRoute = kind === "run" && RT.routes.some((x) => x.id === ui.lastRun.date);
-    const q = kind === "run" ? "Delete this run?" : kind === "lift" ? "Delete this strength session?" : kind === "circ" ? "Delete this free strength session?" : "Delete this padel session?";
+    const q = kind === "run" ? (ui.lastRun && ui.lastRun.bike ? "Delete this bike session?" : "Delete this run?") : kind === "lift" ? "Delete this strength session?" : kind === "circ" ? "Delete this free strength session?" : "Delete this padel session?";
     const note = kind === "run" ? (hasRoute ? "Its saved route and map go too. " : "") + "You can't undo this." :
       kind === "lift" ? "This changes the app's next weight suggestions, as they're worked out from your logged sessions. You can't undo this." :
       kind === "circ" ? "You can't undo this." :
@@ -6218,7 +6554,7 @@ void main(){
       RS.history = RS.history.filter((x) => x !== r); saveRuns();
       // its saved route goes too (the route is saved under the run's start time)
       if (!RS.history.some((x) => x.date === r.date)) { RT.routes = RT.routes.filter((x) => x.id !== r.date); rtStore(); }
-      msg = "Run deleted.";
+      msg = r.bike ? "Bike session deleted." : "Run deleted.";
     } else if (ui.view === "liftDone") {
       const x = ui.lastLift; S.sessions = S.sessions.filter((y) => y !== x); saveStrength();
       msg = "Strength session deleted.";
@@ -6499,7 +6835,7 @@ void main(){
       // run setup
       case "rkind": ui.rKind = b.getAttribute("data-k"); render(); break;
       case "rvar": ui.rVar = b.getAttribute("data-v"); render(); break;
-      case "renv": ui.rEnv = b.getAttribute("data-e") === "treadmill" ? "treadmill" : "outdoor"; if (ui.rEnv === "treadmill") stopGps(); else startGps(); render(); break;
+      case "renv": { const e = b.getAttribute("data-e"); ui.rEnv = e === "treadmill" ? "treadmill" : e === "bike" ? "bike" : "outdoor"; if (ui.rEnv === "outdoor") startGps(); else stopGps(); render(); break; }
       case "tm-save": tmSave(); break;
       case "tm-edit": ui.tmEdit = true; render(); { const i = $("tmDistIn"); if (i) i.focus(); } break;
       case "tm-cancel": ui.tmEdit = false; render(); break;
@@ -6507,6 +6843,14 @@ void main(){
       case "gps": startGps(); break;
       case "test-voice-run": say("Kilometre 3. Split 5 21. Average 5 24.", true); beep(880, 0.15, 0.25); break;
       case "run-start": runStart(); break;
+      case "bike-start": bStart(); break;
+      case "bike-pause": bPause(); break;
+      case "bike-skip": bSkip(); break;
+      case "bike-end": ui.confirmEnd = true; renderBike(); break;
+      case "bike-end-cancel": ui.confirmEnd = false; renderBike(); break;
+      case "bike-end-save": hush(); bFinish(Date.now(), false); break;
+      case "bike-end-discard": bDiscard(); break;
+      case "test-voice-bike": say("Interval 2 of 6. Target between " + bW("intervals")[0] + " and " + bW("intervals")[1] + " watts.", true); beep(880, 0.15, 0.25); break;
       case "run-pause": runPause(); break;
       case "run-skip": runSkip(); break;
       case "run-end": ui.confirmEnd = true; renderRun(); break;
@@ -6571,6 +6915,7 @@ void main(){
   app.addEventListener("change", (e) => {
     if (e.target.id === "restoreFile") { const f = e.target.files && e.target.files[0]; restorePick(f || null); try { e.target.value = ""; } catch (x) {} return; }
     if (e.target.id === "rWeekSel") { const v = +e.target.value; ui.rWeek = v === Math.min(planWeek(), 10) ? null : v; render(); }
+    if (e.target.id === "ftpIn") { const n = Math.round(+e.target.value); if (n >= 100 && n <= 600) { BK.ftp = n; saveBike(); } render(); }
     if (e.target.id === "sWeekSel") { const v = +e.target.value; ui.sWeek = v === planWeek() ? null : v; ui.preview = null; render(); }
     if (e.target.id === "logDate" && ui.log) { ui.log.date = e.target.value; const er = $("logErr"); if (er) er.textContent = ""; }
     if (e.target.id === "gpxTrim") {
@@ -6604,6 +6949,7 @@ void main(){
   app.addEventListener("keydown", (e) => {
     if ((e.target.id === "kgInput" || e.target.id === "cKgInput") && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^tm(Dist|Min|Sec)In$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); tmSave(); }
+    if (e.target.id === "ftpIn" && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^log(Km|Min|Sec|Mins)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^f(Km|RaceKm|Reps|RepM|RepT|Rec|Min|Sec)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
   });
@@ -6617,6 +6963,11 @@ void main(){
       if (gap > 3000) say("Welcome back. The screen was off for " + spokenGap(gap) + (tmRun ? ", so some calls were missed. The timer kept going." : ", so coaching paused."), true);
       wakeCheck(); runTick();
       if (R && !R.done && gap > 3000) { R.note = "The screen was off for " + fmtClock(gap) + (tmRun ? ", so some calls were missed. Keep the screen on." : ", so cues and GPS paused. Keep the screen on."); R.noteUntil = Date.now() + 60000; paintRun(Date.now()); }
+    }
+    if (B && !B.done && ui.view === "bike") {
+      if (gap > 3000) say("Welcome back. The screen was off for " + spokenGap(gap) + ", so you may have missed some cues.", true);
+      wakeCheck(); bTickRun();
+      if (B && !B.done && gap > 3000) { B.note = "The screen was off for " + fmtClock(gap) + ", so some cues were missed. Keep the screen on."; B.noteUntil = Date.now() + 60000; paintBike(Date.now()); }
     }
     if (C && ui.view === "lift") { wakeCheck(); sTick(); }
     // Free strength: the timer kept going, so it catches up (quietly) to where it should be
@@ -6810,7 +7161,7 @@ void main(){
 
   window.addEventListener("hashchange", render);
   if (TEST) window.__v2 = { rtEncode: rtEncode, rtDecode: rtDecode, rtSimplify: rtSimplify, rtUnpack: rtUnpack, routeGeo: routeGeo, routeGpx: routeGpx, ui: ui, MV: MV, RT: () => RT, RS: () => RS, S: () => S, PD: () => PD, openRun: openRun,
-    WK: () => WK, R: () => R, iTurnPlan: iTurnPlan, intervalPlan: intervalPlan, wkWarnings: wkWarnings, weekSchedule: weekSchedule, wkDays: wkDays, defaultRunKind: defaultRunKind, defaultEasyVar: defaultEasyVar, defaultType: defaultType, nextHint: nextHint };
+    WK: () => WK, R: () => R, B: () => B, BK: () => BK, bikePlan: bikePlan, bW: bW, iTurnPlan: iTurnPlan, intervalPlan: intervalPlan, wkWarnings: wkWarnings, weekSchedule: weekSchedule, wkDays: wkDays, defaultRunKind: defaultRunKind, defaultEasyVar: defaultEasyVar, defaultType: defaultType, nextHint: nextHint };
 
   // After a restore, the page reloads to read the restored data in. (16 Dec) It opens on Activities, where Your data is,
   // and says what came back.
