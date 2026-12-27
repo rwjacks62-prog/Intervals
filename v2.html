@@ -4810,7 +4810,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "27 Dec 2026 · WattBike connection (stage 1)";
+  const APP_VER = "27 Dec 2026 · WattBike connection (stage 1b)";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -5051,7 +5051,7 @@ window.BikeLink = (function () {
     watts: { name: "Target watts", word: "Target", unit: "W", step: 5 },
     level: { name: "Level", word: "Level", unit: "", step: 1 }
   };
-  let bcMode = "grade", bcVal = 0, bcHelp = false, bcInfo = false, bcAwake = false, bcPedalAt = 0, bcHold = null, bcHeld = false, bcStale = null;
+  let bcMode = "grade", bcVal = 0, bcHelp = false, bcReady = false, bcInfo = false, bcAwake = false, bcPedalAt = 0, bcHold = null, bcHeld = false, bcStale = null;
   try { const d = JSON.parse(localStorage.getItem(BCKEY) || "null"); if (d && BMODES[d.mode]) bcMode = d.mode; } catch (e) {}
   const bcModes = () => ["grade", "watts", "level"].filter((m) => BS.can[m]);
   const bcLinked = () => BS.status === "on" || BS.status === "lost";
@@ -5092,12 +5092,13 @@ window.BikeLink = (function () {
   }
   function bcHelpHtml() {
     const icon = navigator.standalone === true;
-    return '<div class="bc-help"><p class="status">' + (icon ? "The Home Screen icon can't reach the bike" : "This browser needs Bluetooth added") + "</p>" +
-      "<p>" + (icon ? "iPhone only allows it in a normal Safari tab, with the free beacio app." : "Safari needs the free beacio app to use Bluetooth.") + "</p><ol>" +
+    return '<div class="bc-help"><p class="status">' + (icon ? "The Home Screen icon can't reach the bike" : "Safari hasn't given this page Bluetooth yet") + "</p>" +
+      "<p>" + (icon ? "iPhone only allows it in a normal Safari tab, with the free beacio app." : "beacio has to be switched on and also allowed on this website. They're two separate steps.") + "</p><ol>" +
       "<li>Install <strong>beacio</strong> from the App Store.</li>" +
       "<li>Open this page in <strong>Safari</strong>" + (icon ? " (copy the link below and paste it there)" : "") + ".</li>" +
-      "<li>Tap the page menu button at the left of the address bar, then <strong>Manage Extensions</strong>, and turn beacio on.</li>" +
-      "<li>Allow it for this website, reload the page and tap Connect.</li></ol>" +
+      "<li>Tap the page menu button at the left of the address bar, then <strong>Manage Extensions</strong>. Turn beacio on and tap the tick.</li>" +
+      "<li>Open the same menu again and tap <strong>beacio</strong>. Choose <strong>Always Allow…</strong>, then <strong>Always Allow on Every Website</strong>.</li>" +
+      "<li>Reload the page. When Bluetooth is ready, tap Connect.</li></ol>" +
       '<button type="button" class="btn small" data-act="bc-link">Copy page link</button></div>';
   }
   function bcInner() {
@@ -5111,6 +5112,7 @@ window.BikeLink = (function () {
     if (BS.error) h += '<p class="bc-warn" role="alert">' + esc(BS.error) + "</p>";
     if (st === "on" && BS.error && !BS.control) h += '<button type="button" class="btn" data-act="bc-retry">Try again</button>';
     if (st === "off" && BS.error) h += '<button type="button" class="link-btn" data-act="bc-all">Can\'t see your bike? List every Bluetooth device</button>';
+    if (bcReady && st === "off" && !BS.error) h += '<p class="status" role="status">Bluetooth is ready. Tap Connect.</p>';
     if (bcHelp && st === "off") h += bcHelpHtml();
     if (st === "on") {
       h += '<div class="pace-row"><div class="pace-box"><span class="label">Watts</span><span class="pace-val" id="bcWatts">–</span></div>' +
@@ -5163,6 +5165,9 @@ window.BikeLink = (function () {
     try { navigator.clipboard.writeText(text).then(() => { b.textContent = "Copied"; }, no); } catch (e) { no(); }
   }
   // Holding − or + keeps stepping; the tap that ends a hold doesn't count as one more
+  // beacio can arrive a moment after the page has loaded, or once it's allowed: swap the help for "ready" when it does
+  function bcLook() { if (bcHelp && LINK.supported()) { bcHelp = false; bcReady = true; bcDraw(); } }
+  setInterval(bcLook, 1000);
   function bcStopHold() { clearTimeout(bcHold); clearInterval(bcHold); bcHold = null; }
   app.addEventListener("pointerdown", (e) => {
     const b = e.target.closest('[data-act="bc-minus"],[data-act="bc-plus"]'); bcHeld = false; if (!b) return;
@@ -5175,7 +5180,7 @@ window.BikeLink = (function () {
   app.addEventListener("contextmenu", (e) => { if (e.target.closest(".bike-card .step-btn")) e.preventDefault(); });
   document.addEventListener("visibilitychange", () => { bcStopHold(); if (document.visibilityState === "visible") { LINK.check(); bcTick(); if (bcAwake) wakeCheck(); } });
   function bcAct(act, b) {
-    if (act === "bc-connect" || act === "bc-all") { if (!LINK.supported()) { bcHelp = true; bcDraw(); } else LINK.connect(act === "bc-all"); }
+    if (act === "bc-connect" || act === "bc-all") { bcReady = false; if (!LINK.supported()) { bcHelp = true; bcDraw(); } else LINK.connect(act === "bc-all"); }
     else if (act === "bc-reconnect") LINK.reconnect();
     else if (act === "bc-retry") LINK.retry().then((ok) => { if (ok) { BS.error = ""; if (BS.can[bcMode]) bcSend(bcEasy(bcMode)); } bcDraw(); });
     else if (act === "bc-off") LINK.disconnect();
