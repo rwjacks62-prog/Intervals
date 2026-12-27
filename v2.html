@@ -640,6 +640,23 @@ label.btn:active { transform: translateY(1px); }
 .bc-help { display: flex; flex-direction: column; gap: 0.5rem; }
 .bc-help ol { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.35rem; }
 .bike-card .status-note:empty { display: none; }
+/* WattBike page and its rides (28 Dec): profile charts, the ride screen's live numbers and −/+, target against actual */
+.wb-chart { display: block; width: 100%; }
+.wb-chart .h { fill: var(--accent); }
+.wb-chart .e { fill: var(--fg-soft); opacity: 0.45; }
+.wb-chart line { stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.wb-key { margin-top: -0.6rem; }
+.wb-list .rr-main { flex: 1; gap: 0.3rem; }
+.wb-list .run-row { padding: 0.9rem 0; }
+.pace-val.wb-w { font-size: 3.2rem; line-height: 0.95; }
+.wb-step .step-btn { height: 4.75rem; background: var(--panel); border-color: transparent; }
+.wb-step .step-btn:disabled { opacity: 0.4; }
+.wb-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.wb-table th, .wb-table td { padding: 0.55rem 0 0.55rem 0.6rem; text-align: right; white-space: nowrap; border-top: 1px solid rgba(127, 127, 127, 0.35); }
+.wb-table th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.wb-table tbody td:last-child { font-weight: 700; }
+.wb-table tbody th { font-weight: 600; }
+.wb-table thead th { border-top: 0; font-size: 0.85rem; color: var(--fg-soft); font-weight: 600; }
 </style>
 </head>
 <body data-phase="idle">
@@ -3520,6 +3537,7 @@ window.BikeLink = (function () {
   const bBand = (ph) => (ph.zone === "build" ? ph.lo + " rising to " + ph.hi + " W" : ph.lo + "–" + ph.hi + " W");
   const bSay = (ph) => (ph.zone === "build" ? "from " + ph.lo + " up to " + ph.hi + " watts" : "between " + ph.lo + " and " + ph.hi + " watts");
   function bStartText(ph) {
+    if (B && B.free) return bFreeStart(ph);
     if (ph.type === "warm") return "Warm-up. Easy spin, " + bSay(ph) + "." + (ph.spins ? " Four fast-leg bursts come from " + Math.round(ph.spins.at[0] / 60) + " minutes." : "");
     if (ph.type === "easy") return "Easy. Keep it " + bSay(ph) + ".";
     if (ph.type === "work") return ph.label + ". Target " + bSay(ph) + ".";
@@ -3532,13 +3550,18 @@ window.BikeLink = (function () {
     unlockAudio();
     const t = Date.now();
     const phases = plan.phases.map((p) => { const wt = bW(p.zone); return Object.assign({}, p, { lo: wt[0], hi: wt[1] }); });
-    B = { w: w, kind: kind, v: plan.v, title: plan.title, ftp: BK.ftp, phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, fired: {}, done: false, log: [], note: null, noteUntil: 0 };
+    bBegin({ w: w, kind: kind, v: plan.v, title: plan.title, ftp: BK.ftp, phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, fired: {}, done: false, log: [], note: null, noteUntil: 0 });
+  }
+  function bBegin(b) {
+    B = b;
+    unlockAudio();
     stopGps();
-    say("Start workout. " + bStartText(phases[0]), true);
+    say("Start workout. " + bStartText(B.phases[0]), true);
+    if (B.free) B.saidAt = Date.now();
     beep(1320, 0.3, 0.3);
     requestWake();
     ui.view = "bike"; ui.confirmEnd = false;
-    setLock(true);
+    setLock(!B.free); // a free ride's − and + need to work mid-effort, so it doesn't start locked
     clearInterval(bTicker);
     bTicker = setInterval(bTickRun, 250);
     render();
@@ -3546,6 +3569,7 @@ window.BikeLink = (function () {
   function bTickRun() {
     if (!B || B.done) return;
     const t = Date.now();
+    if (B.free) { try { bFreeTick(t); if (B && !B.done) paintBike(t); } catch (e) { bFault(e); } return; }
     if (!B.paused) bTick(t);
     if (B && !B.done) paintBike(t);
   }
@@ -3558,6 +3582,7 @@ window.BikeLink = (function () {
     if (!B || B.done) return;
     const ph = B.phases[B.i], el = (t - B.phaseStart) / 1000, nx = B.phases[B.i + 1];
     const at = (key, sec, fn) => { if (el >= sec && !B.fired[key]) { B.fired[key] = true; if (el - sec < 4) fn(); } };
+    if (B.free) { bFreeCues(ph, el, nx, at); return; }
     if (ph.spins) {
       const n = ph.spins.at.length, sp = bW("spin");
       ph.spins.at.forEach((s, k) => {
@@ -3576,7 +3601,7 @@ window.BikeLink = (function () {
   }
   function bFinishPhase(endT, skipped) {
     const ph = B.phases[B.i];
-    B.log.push({ label: ph.label, type: ph.type, zone: ph.zone, lo: ph.lo, hi: ph.hi, plan: ph.dur, act: Math.max(0, Math.round((endT - B.phaseStart) / 1000)), skipped: !!skipped });
+    B.log.push(Object.assign({ label: ph.label, type: ph.type, zone: ph.zone, lo: ph.lo, hi: ph.hi, plan: ph.dur, act: Math.max(0, Math.round((endT - B.phaseStart) / 1000)), skipped: !!skipped }, bLogMore(ph)));
     B.i++;
     const late = Date.now() - endT > 5000;
     if (B.i >= B.phases.length) {
@@ -3586,14 +3611,14 @@ window.BikeLink = (function () {
     }
     const nx = B.phases[B.i];
     B.phaseStart = endT; B.fired = {};
-    if (!late) { say(bStartText(nx), true); if (nx.type === "work") beep(1320, 0.35, 0.3); else beep(523, 0.3, 0.25); }
+    if (!late) { if (B.free) B.saidAt = Date.now(); say(bStartText(nx), true); if (nx.type === "work" || nx.type === "test") beep(1320, 0.35, 0.3); else beep(523, 0.3, 0.25); }
     if (ui.view === "bike") renderBike();
   }
   function bPause() {
     if (!B || B.done) return;
     unlockAudio();
-    if (B.paused) { B.phaseStart += Date.now() - B.pauseAt; B.paused = false; say("Resume.", true); }
-    else { B.paused = true; B.pauseAt = Date.now(); say("Paused.", true); }
+    if (B.paused) { B.phaseStart += Date.now() - B.pauseAt; B.paused = false; if (B.free) { B.buildAt = Date.now(); B.cmd = null; } say("Resume.", true); }
+    else { B.paused = true; B.pauseAt = Date.now(); if (B.free) { B.phases[B.i].paused = true; bEasy(true); } say("Paused.", true); }
     renderBike();
   }
   function bSkip() {
@@ -3604,26 +3629,300 @@ window.BikeLink = (function () {
   function bFinish(endT, complete) {
     if (!complete) {
       const ph = B.phases[B.i];
-      if (ph) { const act = Math.max(0, Math.round(((B.paused ? B.pauseAt : endT) - B.phaseStart) / 1000)); if (act > 0) B.log.push({ label: ph.label, type: ph.type, zone: ph.zone, lo: ph.lo, hi: ph.hi, plan: ph.dur, act: act, partial: true }); }
+      if (ph) { const act = Math.max(0, Math.round(((B.paused ? B.pauseAt : endT) - B.phaseStart) / 1000)); if (act > 0) B.log.push({ label: ph.label, type: ph.type, zone: ph.zone, lo: ph.lo, hi: ph.hi, plan: ph.dur, act: act, partial: true, ...bLogMore(ph) }); }
     }
+    const fr = B.free, test = fr && fr.id === "ftp" ? bTestResult() : null;
     B.done = true;
+    if (fr) bRelease();
     clearInterval(bTicker); bTicker = null;
     releaseWake(); setLock(false);
     const dur = B.log.reduce((a, x) => a + x.act, 0);
     let rec = null;
     if (dur >= 60) rec = { kind: B.kind, v: B.v, bike: true, date: new Date(B.startedAt).toISOString(), w: B.w, title: "Bike: " + B.title, dur: dur, dist: null, complete: complete, ftp: B.ftp, bk: B.log };
+    // Outside the plan: kind "free" (never ticks off a session), and what you rode
+    if (rec && fr) {
+      const s = B.tot, kj = Math.round(s.j / 1000);
+      rec.title = "Free ride · " + B.title; rec.free = Object.assign({}, fr);
+      rec.ride = s.t >= 3 ? { avg: Math.round(s.j / s.t), max: Math.round(s.max), cad: bCadOf(s), kj: kj, kcal: Math.round(s.j / 4184 / 0.24), miss: Math.max(0, Math.round(dur - s.t)) } : { avg: null };
+      if (test) rec.test = test;
+    }
     if (rec) { RS.history.push(rec); RS.history = RS.history.slice(-RUN_KEEP); saveRuns(); }
-    ui.lastRun = rec; ui.lastRoute = null; ui.hl = null; ui.view = rec ? "runDone" : "home"; ui.confirmEnd = false; ui.copyText = null;
+    ui.lastRun = rec; ui.lastRoute = null; ui.hl = null; ui.view = rec ? "runDone" : fr ? "wbWork" : "home"; ui.confirmEnd = false; ui.copyText = null;
     ui.doneFrom = "finish"; ui.gpx = null; ui.gpxMsg = "";
+    if (fr && !rec) wkToast("Under a minute, so it wasn't saved.", false);
     B = null;
     render();
   }
   function bDiscard() {
+    const fr = B && B.free;
     if (B) B.done = true;
+    if (fr) bRelease();
     clearInterval(bTicker); bTicker = null;
     releaseWake(); setLock(false); hush();
-    B = null; ui.view = "home"; ui.confirmEnd = false;
+    B = null; ui.view = fr ? "wbHub" : "home"; ui.confirmEnd = false;
     render();
+  }
+
+  // =====================================================================
+  // WattBike rides outside the plan (28 Dec, stage 1): the workouts on Free workout > WattBike. They run on the engine
+  // above (B, with B.free set) and add three things: the app sets the bike, live numbers are recorded, and − / + and the
+  // bike's gear buttons nudge the target. Plan sessions never have B.free, so nothing here touches them.
+  // Targets are shares of your FTP. t: warm (climbs from lo to hi), cool (drops from lo to hi), work, easy (steady), rest, test.
+  // =====================================================================
+  const bLib = (() => {
+    const warm = (min, lo, hi) => ({ type: "warm", label: "Warm-up", dur: min * 60, p: [lo, hi], ramp: true });
+    const cool = (min, lo, hi) => ({ type: "cool", label: "Warm-down", dur: min * 60, p: [lo, hi], ramp: true });
+    const rest = (sec, more) => Object.assign({ type: "rest", label: "Easy", dur: sec, p: [0.45, 0.55] }, more || {});
+    const reps = (n, sec, gap, lo, hi) => { const out = []; for (let i = 1; i <= n; i++) { out.push({ type: "work", label: "Effort " + i + " of " + n, dur: sec, p: [lo, hi], hard: lo >= 0.85 }); if (i < n) out.push(rest(gap)); } return out; };
+    const set = (s, n) => { const out = []; for (let i = 1; i <= n; i++) out.push({ type: "work", label: "Set " + s + " · " + i + " of " + n, dur: 30, p: [1.2, 1.2], hard: true, set: s, n: i, of: n }, rest(30, { set: s, n: i, of: n, label: "Easy · " + i + " of " + n })); return out; };
+    return [
+      { id: "recovery", name: "Recovery spin", sub: "Loosens your legs the day after something hard. It should feel too easy.",
+        ph: [warm(5, 0.45, 0.55), { type: "easy", label: "Easy spin", dur: 1200, p: [0.5, 0.6] }, cool(5, 0.55, 0.45)] },
+      { id: "endurance", name: "Endurance", sub: "Steady aerobic riding. You could hold a conversation the whole way.",
+        ph: [warm(5, 0.5, 0.65), { type: "easy", label: "Steady", dur: 2100, p: [0.65, 0.7] }, cool(5, 0.6, 0.45)] },
+      { id: "sweetspot", name: "Sweet spot", sub: "3 × 10 min just under threshold. Hard but controlled.",
+        ph: [warm(10, 0.5, 0.7)].concat(reps(3, 600, 180, 0.88, 0.93), [cool(5, 0.55, 0.45)]) },
+      { id: "threshold", name: "Threshold", sub: "4 × 8 min around your FTP. Steady breathing, no spare gears.",
+        ph: [warm(10, 0.5, 0.75)].concat(reps(4, 480, 180, 0.95, 1), [cool(5, 0.55, 0.45)]) },
+      { id: "hard", name: "Hard intervals", sub: "5 × 3 min well above FTP, with 3 min easy between.",
+        ph: [warm(12, 0.5, 0.75)].concat(reps(5, 180, 180, 1.1, 1.15), [cool(6, 0.55, 0.45)]) },
+      { id: "3030", name: "30/30s", sub: "2 sets of 10 × 30 s hard, 30 s easy.",
+        ph: [warm(10, 0.5, 0.75)].concat(set(1, 10), [rest(240, { label: "Between sets" })], set(2, 10), [cool(6, 0.55, 0.45)]) },
+      { id: "ftp", name: "FTP test", sub: "20 min as hard as you can hold, on your own gears. Your FTP is 95% of the average.",
+        ph: [warm(12, 0.5, 0.7), { type: "work", label: "Opener", dur: 180, p: [0.95, 1], hard: true }, rest(300), { type: "test", label: "20-min test", dur: 1200, p: null, hard: true }, cool(10, 0.55, 0.45)] }
+    ].map((x) => Object.assign(x, { total: x.ph.reduce((a, p) => a + p.dur, 0) }));
+  })();
+  const bLibOf = (id) => bLib.find((x) => x.id === id);
+  const bSpoken = (sec) => spokenGap(sec * 1000);
+  const TEST_GRADE = 1; // %: a gentle slope for the FTP test, so your gears cover everything from easy to flat out
+  // A block's watts at your FTP now. A ramp keeps its own direction; a single share gives one number, not a range
+  const bLoHi = (p) => (p.p ? { lo: r5(BK.ftp * p.p[0]), hi: r5(BK.ftp * p.p[1]) } : { lo: 0, hi: 0 });
+  const bMid = (ph) => r5((ph.lo + ph.hi) / 2);
+  const bRange = (x) => (x.ramp ? x.lo + "→" + x.hi : x.lo === x.hi ? String(x.lo) : x.lo + "–" + x.hi);
+  const bRiding = () => !!(B && !B.done && B.free);
+  const bOnBike = () => BS.status === "on" && BS.can.watts;            // the app can set this bike's watts
+  const bNudgeKey = (ph) => (ph.set ? ph.type + ph.set : "b" + B.phases.indexOf(ph)); // 30/30s: a nudge lasts for the set
+  const bNudge0 = (ph) => (B.nudges[bNudgeKey(ph)] || 0);
+  // The target right now, in whole 5 W steps, with any nudge
+  function bAim(ph, el) {
+    const w = ph.ramp ? bNowW(ph, el) : bMid(ph);
+    return bcClamp("watts", w + bNudge0(ph));
+  }
+  const bEl = (t) => Math.max(0, ((B.paused ? B.pauseAt : t) - B.phaseStart) / 1000);
+  const bEasyW = () => bcClamp("watts", r5(BK.ftp * 0.35));
+
+  // ----- Setting the bike. Only this does it while a ride is on (the home card checks bRiding) -----
+  function bSet(mode, v, now) {
+    const c = B.cmd, t = Date.now(), same = c && c.mode === mode && c.v === v;
+    const landed = BS.sent && c && BS.sent.mode === c.mode && BS.sent.value === c.v;
+    if (same && (landed || t - c.at < 10000)) return;          // already set, or still on its way: ask again after 10 s
+    if (!now && c && c.mode === mode && t - c.at < 900) return; // no more than about one change a second
+    if (!c || c.mode !== mode) B.modeAt = t;
+    if (LINK.set(mode, v)) B.cmd = { mode: mode, v: v, at: t };
+  }
+  function bEasy(now) {
+    if (BS.status !== "on") return;
+    const ph = B.phases[B.i], g = ph && ph.type === "test" && BS.can.grade;
+    if (g || !BS.can.watts) { if (BS.can.grade) bSet("grade", 0, now); } else bSet("watts", bEasyW(), now);
+  }
+  // Ride over: flat road, so the bike's own gears work again. The home card picks up from there
+  function bRelease() {
+    if (BS.status !== "on") return;
+    if (BS.can.grade) { bcMode = "grade"; bcVal = 0; LINK.set("grade", 0); }
+    else if (BS.can.watts) { bcMode = "watts"; bcVal = bEasyW(); LINK.set("watts", bcVal); }
+  }
+  // How much of the target to use, 0.35 to 1. In target watts the bike pushes harder the slower you pedal, so when your
+  // cadence falls away the target drops at once, and comes back over about 10 seconds when you're spinning again.
+  function bEaseTick(t, dt) {
+    const E = B.ease, fresh = bcFresh(), cad = fresh ? BS.live.cadence : BS.liveAt && E.seen ? 0 : null;
+    if (cad == null) { E.f = 1; return; }
+    E.seen = true;
+    if (cad >= 60) E.rode = true;
+    if (cad < 50) {
+      if (!E.lowAt) E.lowAt = t;
+      E.okAt = 0;
+      if (t - E.lowAt >= 1500) {
+        const f = cad < 30 ? 0.35 : 0.55;
+        if (f < E.f) {
+          E.f = f;
+          if (cad > 0 && E.rode && t - E.saidAt > 45000) { E.saidAt = t; bCall("Legs slowing. I've eased it off. Spin back up."); }
+        }
+      }
+    } else {
+      E.lowAt = 0;
+      if (cad >= 60 && E.f < 1) { if (!E.okAt) E.okAt = t; if (t - E.okAt > 1500) E.f = Math.min(1, E.f + 0.065 * dt); }
+    }
+  }
+  // Called four times a second: works out what the bike should be on now, and sends it if that has changed
+  function bDrive(t, dt) {
+    if (BS.status !== "on") return;
+    if (B.paused || B.away) { bEasy(false); return; }
+    const ph = B.phases[B.i], el = bEl(t);
+    let k = B.buildAt ? Math.min(1, Math.max(0, (t - B.buildAt) / 10000)) : 1; // after a drop or a pause: up from easy over 10 s
+    if (k >= 1) B.buildAt = 0;
+    if (ph.type === "test") {
+      B.ease.f = 1; B.ease.lowAt = 0;
+      if (BS.can.grade) { const g = B.grade * k; bSet("grade", Math.round(g * 10) / 10, el < 0.5); }
+      return;
+    }
+    if (!BS.can.watts) return;
+    bEaseTick(t, dt);
+    const aim = bAim(ph, el), easy = Math.min(aim, bEasyW());
+    let w = easy + (aim - easy) * k;
+    if (B.ease.f < 1) w = Math.min(w, Math.max(bcLimits("watts").min, aim * B.ease.f));
+    const down = B.cmd && B.cmd.mode === "watts" && w < B.cmd.v - 25;
+    bSet("watts", r5(w), el < 0.5 || down);
+  }
+  function bNudge(dir) {
+    if (!bRiding() || B.paused) return;
+    const ph = B.phases[B.i];
+    if (ph.type === "test") { if (BS.status === "on" && BS.can.grade) { B.grade = Math.min(8, Math.max(0, B.grade + (dir > 0 ? 0.5 : -0.5))); bSet("grade", B.grade, true); } }
+    else {
+      const key = bNudgeKey(ph), el = bEl(Date.now()), was = bAim(ph, el), n = bNudge0(ph) + dir * 5;
+      B.nudges[key] = n;
+      if (bAim(ph, el) === was) B.nudges[key] = n - dir * 5; // already at the bike's or the page's limit
+    }
+    paintBike(Date.now());
+  }
+
+  // ----- Recording: watts, cadence and energy, for the ride and for each block -----
+  const bZero = () => ({ t: 0, j: 0, max: 0, ct: 0, c: 0, gt: 0, g: 0 });
+  function bRecord(ph, el, dt) {
+    const aim = ph.type === "test" ? 0 : bAim(ph, el), on = bcFresh() && BS.live.watts != null, L = BS.live;
+    [B.tot, ph.st].forEach((s) => {
+      s.gt += dt; s.g += aim * dt;
+      if (!on) return;
+      const w = Math.max(0, L.watts);
+      s.t += dt; s.j += w * dt; if (w > s.max) s.max = w;
+      if (L.cadence > 0) { s.ct += dt; s.c += L.cadence * dt; } // average cadence leaves out coasting, as bike computers do
+    });
+  }
+  const bAvgOf = (s) => (s.t >= 3 ? Math.round(s.j / s.t) : null), bCadOf = (s) => (s.ct >= 3 ? Math.round(s.c / s.ct) : null);
+  // One block as it's saved: the plan's fields, plus the target it really had (with nudges), and what you rode
+  function bLogMore(ph) {
+    if (!B.free) return {};
+    const o = { tgt: ph.type === "test" ? null : ph.st.gt > 0 ? Math.round(ph.st.g / ph.st.gt) : bMid(ph), avg: bAvgOf(ph.st), cad: bCadOf(ph.st) };
+    if (ph.ramp) o.ramp = true;
+    if (ph.set) o.set = ph.set;
+    return o;
+  }
+  // The FTP test's result: only from a full 20 minutes with the bike's numbers for all of it
+  function bTestResult() {
+    const ph = B.phases.find((p) => p.type === "test"), l = B.log.find((x) => x.type === "test");
+    if (!ph || !l) return null;
+    if (l.skipped || l.partial || l.act < ph.dur - 2) return { why: "You need the full 20 minutes for a result." };
+    if (ph.st.t < ph.dur * 0.97) return { why: ph.st.t < 5 ? "The bike wasn't connected, so the app can't work it out. Take the 20-min average off the bike's screen: 95% of it is your FTP." : "The bike's numbers were missing for part of the 20 minutes, so there's no fair result." };
+    const avg = Math.round(ph.st.j / ph.st.t);
+    return { avg: avg, ftp: Math.round(avg * 0.95), old: B.ftp, paused: !!ph.paused };
+  }
+
+  // ----- Voice -----
+  // Extra calls (praise, low cadence, connection) give way to the main ones: they wait out anything said in the last 6 s
+  function bCall(text) { if (Date.now() - B.saidAt < 6000) return false; bTell(text, false); return true; }
+  function bTell(text, flush) { B.saidAt = Date.now(); say(text, flush); }
+  const B_PRAISE = ["Good work. Stay smooth.", "Strong. Shoulders loose, keep the legs turning.", "You're holding it well. Breathe out hard.", "This is where it counts. Stay on it.", "Nice and even. Keep that rhythm.", "Good. One minute at a time."];
+  const bPraise = () => B_PRAISE[B.praise++ % B_PRAISE.length];
+  const bFreeW = (ph) => (bOnBike() ? (ph.ramp ? "from " + (ph.lo + bNudge0(ph)) + (ph.hi > ph.lo ? " up to " : " down to ") + (ph.hi + bNudge0(ph)) + " watts" : bAim(ph, 0) + " watts")
+    : ph.ramp ? "from " + ph.lo + (ph.hi > ph.lo ? " up to " : " down to ") + ph.hi + " watts" : ph.lo === ph.hi ? ph.lo + " watts" : "between " + ph.lo + " and " + ph.hi + " watts");
+  function bFreeStart(ph) {
+    const len = bSpoken(ph.dur), w = bFreeW(ph), auto = bOnBike();
+    if (ph.type === "warm") return "Warm-up. " + len + ", " + w + ". " + (auto ? "I'll set the bike. You just pedal." : "Set the watts on the bike yourself.");
+    if (ph.type === "cool") return "Warm-down. " + len + ", " + w + ". Spin your legs out.";
+    if (ph.type === "easy") return ph.label + ". " + len + " at " + w + ".";
+    if (ph.type === "test") return "Twenty minute test. " + (BS.status === "on" && BS.can.grade ? "The bike's on your own gears now. " : "") + "Your FTP now would mean about " + r5(BK.ftp / 0.95) + " watts. Start steady, then hold all you can.";
+    if (ph.set) return ph.type === "rest" ? "Easy." : ph.n === 1 ? "Set " + ph.set + ". Go. " + w + "." : ph.n === ph.of ? "Last one. Go." : "Go. " + ph.n + ".";
+    if (ph.type === "rest") return (ph.label === "Between sets" ? "Set done. " : "Ease off. ") + len + " easy, " + w + ".";
+    return ph.label + ". " + (auto ? "" : "Target ") + w + " for " + len + ".";
+  }
+  const bNextName = (nx) => (nx.type === "work" ? nx.label.replace(" · ", ", ") : { rest: "Easy spin", cool: "Warm-down", test: "The test", easy: nx.label }[nx.type] || nx.label);
+  function bFreeCues(ph, el, nx, at) {
+    const tell = (x) => bTell(x, true);
+    if (ph.set) {
+      // 30-second blocks: just enough to be ready, with the full call only before the set ends
+      at("t10", ph.dur - 10, () => tell(ph.type === "work" ? "10 to go." : !nx.set ? "Set done in 10." : "Hard in 10."));
+    } else at("t10", ph.dur - 10, () => tell(nx ? bNextName(nx) + " in 10 seconds." : "Done in 10 seconds."));
+    [3, 2, 1].forEach((k) => at("c" + k, ph.dur - k, () => { if (nx && (nx.type === "work" || nx.type === "test")) tell(String(k)); beep(880, 0.12, 0.25); }));
+    if (ph.set) return;
+    if (ph.type === "test") {
+      const avg = () => { const a = bAvgOf(ph.st); return a ? " Averaging " + a + " watts." : ""; };
+      at("q1", 300, () => tell("5 minutes done." + avg() + " Settle in."));
+      at("q2", 600, () => tell("Halfway." + avg() + " Hold it there."));
+      at("q3", 900, () => tell("5 minutes to go." + avg() + " If you've anything left, start using it."));
+      [150, 450, 750].forEach((s, k) => at("p" + k, s, () => bCall(bPraise())));
+      at("l120", 1080, () => tell("2 minutes to go. Everything you've got."));
+      at("l60", 1140, () => tell("Last minute. Empty the tank."));
+      return;
+    }
+    if (ph.type === "work") {
+      at("half", ph.dur / 2, () => tell("Halfway. " + bSpoken(ph.dur / 2) + " to go."));
+      at("p1", ph.dur / 4, () => bCall(bPraise()));
+      if (ph.dur >= 300) { at("p3", ph.dur * 0.7, () => bCall(bPraise())); at("l60", ph.dur - 60, () => tell("Last minute. Hold it.")); }
+      else at("l30", ph.dur - 30, () => tell("Thirty seconds. Hold it."));
+      return;
+    }
+    if (ph.dur >= 600) for (let k = 1; k * 300 <= ph.dur - 120; k++) at("m" + k, k * 300, () => tell(bSpoken(ph.dur - k * 300) + " to go."));
+  }
+
+  // ----- Starting, ticking, losing the connection -----
+  function bFreeStartRide(id) {
+    const x = bLibOf(id); if (!x || B) return;
+    const phases = x.ph.map((p) => Object.assign({}, p, bLoHi(p), { zone: p.type, st: bZero() }));
+    const t = Date.now();
+    bBegin({ w: homeWeek(), kind: "free", v: null, title: x.name, ftp: BK.ftp, phases: phases, i: 0, phaseStart: t, startedAt: t, paused: false, pauseAt: 0, fired: {}, done: false, log: [], note: null, noteUntil: 0,
+      free: { type: "bike", id: x.id, name: x.name }, nudges: {}, grade: TEST_GRADE, cmd: null, modeAt: t, tot: bZero(), lastT: t, saidAt: 0, praise: 0,
+      ease: { f: 1, lowAt: 0, okAt: 0, saidAt: 0, rode: false, seen: false }, buildAt: 0, linked: BS.status === "on", tryAt: 0, tries: 0, badAt: 0 });
+  }
+  function bFreeTick(t) {
+    const dt = Math.min(1, Math.max(0, (t - B.lastT) / 1000)); B.lastT = t; // a gap (screen off) isn't counted as riding
+    const ph = B.phases[B.i];
+    if (!B.paused) { bRecord(ph, bEl(t), dt); bTick(t); }
+    if (!bRiding()) return;
+    bDrive(t, dt);
+    // Dropped: keep trying to get the bike back, as well as the Reconnect button
+    if (BS.status === "lost" && B.tries < 6 && t >= B.tryAt) { B.tries++; B.tryAt = t + 15000; LINK.reconnect(); }
+    // Connected, but it isn't doing as it's told: say so once
+    const bad = BS.status === "on" && !!BS.error;
+    if (!bad) { B.badAt = 0; if (B.badShown) { B.badShown = false; if (ui.view === "bike") renderBike(); } }
+    else if (!B.badAt) { B.badAt = t; }
+    else if (t - B.badAt > 4000 && !B.badShown) { B.badShown = true; if (!B.badSaid) { B.badSaid = true; bTell("The bike isn't taking my settings. Watch the watts and set it yourself.", true); } if (ui.view === "bike") renderBike(); }
+  }
+  // Something in the page broke: leave the bike easy and stop the clock, so nothing carries on by itself
+  function bFault(e) {
+    if (!bRiding()) return;
+    try { console.error(e); } catch (x) {}
+    try { B.cmd = null; bEasy(true); } catch (x) {}
+    if (B.paused) return;
+    B.paused = true; B.pauseAt = Date.now();
+    try { bTell("Something went wrong, so I've paused and set the bike to easy. Tap Resume to carry on.", true); renderBike(); } catch (x) {}
+  }
+  window.addEventListener("error", (e) => { if (bRiding() && e.filename && e.filename.split("#")[0] === location.href.split("#")[0]) bFault(e.error || e.message); });
+  // Leaving the page or locking the phone: the page is about to be frozen, so ask for easy while it still can
+  function bLeaving() { if (bRiding() && BS.status === "on") { B.cmd = null; bEasy(true); B.away = true; } }
+  window.addEventListener("pagehide", bLeaving);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") bLeaving();
+    else if (bRiding() && B.away) { B.away = false; B.cmd = null; B.buildAt = Date.now(); }
+  });
+  // What the bike connection tells the ride. Returns true when the ride has dealt with it, so the home card doesn't
+  function bLinkEvent(what) {
+    if (!bRiding() || what === "live") return false;
+    if (what === "shift") {
+      const ph = B.phases[B.i];
+      if (ph.type !== "test" && BS.can.watts && Date.now() - B.modeAt > 1000) bNudge(BS.shift.dir * BS.shift.steps);
+      return true;
+    }
+    if (what === "on") {
+      const back = B.linked; B.linked = true; B.tries = 0; B.cmd = null; B.ease.f = 1; B.ease.lowAt = 0; B.buildAt = Date.now(); B.badSaid = false; B.badAt = 0;
+      bcPedalAt = Date.now(); clearInterval(bcStale); bcStale = setInterval(bcTick, 1000);
+      bEasy(true);
+      bTell(B.paused ? "Bike connected." : (back ? "Bike's back. " : "Bike connected. ") + "Starting easy and building up.", true);
+    } else if (what === "lost") {
+      B.cmd = null; B.tryAt = Date.now() + 2000; B.tries = 0;
+      beep(440, 0.25, 0.3);
+      bTell("Bike connection lost. " + (B.paused ? "" : "The timer's still running. ") + "I'm trying to get it back.", true);
+    }
+    if (ui.view === "bike" && what !== "sent") renderBike(); else paintBike(Date.now());
+    return true;
   }
 
   // ----- WattBike screens -----
@@ -3682,6 +3981,7 @@ window.BikeLink = (function () {
   function bNextText(i) {
     const nx = B.phases[i + 1];
     if (!nx) return "Then you're done.";
+    if (B.free) return "Next: " + esc(nx.label.replace(/^Easy · .*/, "Easy")) + " <span>· " + esc(bDur(nx.dur)) + (nx.type === "test" ? "" : ", " + (nx.ramp || !bOnBike() ? bRange(nx) : bAim(nx, 0)) + " W") + "</span>";
     return "Next: " + esc(nx.label.toLowerCase()) + " <span>· " + esc(bDur(nx.dur)) + ", " + esc(bBand(nx)) + "</span>";
   }
   function bControls() {
@@ -3695,14 +3995,15 @@ window.BikeLink = (function () {
   }
   function renderBike() {
     const ph = B.phases[B.i], total = B.phases.reduce((a, p) => a + p.dur, 0);
-    document.body.setAttribute("data-phase", ph.type === "work" ? "work" : ph.type === "rest" ? "rest" : "idle");
+    document.body.setAttribute("data-phase", ph.type === "work" || ph.type === "test" ? "work" : ph.type === "rest" ? "rest" : "idle");
     document.body.classList.toggle("is-paused", B.paused);
-    const segs = B.phases.map((p, k) => '<span class="' + (p.type === "work" ? "w " : "") + (k < B.i ? "done" : k === B.i ? "now" : "") + '" style="flex:' + (p.dur / total).toFixed(4) + '"></span>').join("");
-    let h = '<section class="view run" aria-label="WattBike session"><header class="run-top"><span class="run-title">Week ' + B.w + " · " + esc(B.title) + '</span><span class="meta" id="totalClock"></span></header>';
+    const segs = B.phases.map((p, k) => '<span class="' + (p.type === "work" || p.type === "test" ? "w " : "") + (k < B.i ? "done" : k === B.i ? "now" : "") + '" style="flex:' + (p.dur / total).toFixed(4) + '"></span>').join("");
+    let h = '<section class="view run" aria-label="WattBike session"><header class="run-top"><span class="run-title">' + (B.free ? "" : "Week " + B.w + " · ") + esc(B.title) + '</span><span class="meta" id="totalClock"></span></header>';
     h += '<div class="segs" aria-hidden="true">' + segs + '</div><p class="banner" id="banner" hidden></p>';
     h += '<div class="stage"><div class="stage-inner"><h1 class="phase-name">' + esc(ph.label) + '</h1><p class="phase-sub" id="phaseSub"></p>';
-    h += '<div class="count" id="big" aria-hidden="true"></div><div class="bar" aria-hidden="true"><div id="barFill"></div></div><p class="detail" id="detail"></p>';
-    h += '<div class="pace-row"><div class="pace-box"><span class="label">Target</span><span class="pace-val window" id="bTarget">–</span></div>' +
+    if (B.free) h += bFreeStage(ph);
+    else h += '<div class="count" id="big" aria-hidden="true"></div><div class="bar" aria-hidden="true"><div id="barFill"></div></div><p class="detail" id="detail"></p>' +
+      '<div class="pace-row"><div class="pace-box"><span class="label">Target</span><span class="pace-val window" id="bTarget">–</span></div>' +
       '<div class="pace-box"><span class="label">Session left</span><span class="pace-val" id="bLeft">–</span></div></div>';
     h += '<p class="next">' + bNextText(B.i) + "</p></div></div>";
     h += bControls() + "</section>";
@@ -3713,6 +4014,7 @@ window.BikeLink = (function () {
   const B_EFFORT = { threshold: "Threshold effort", race: "Race effort", intervals: "Hard effort", steady: "Steady effort", build: "Build steadily" };
   function paintBike(t) {
     if (!B || B.done || ui.view !== "bike") return;
+    if (B.free) { paintFree(t); return; }
     const tt = B.paused ? B.pauseAt : t, ph = B.phases[B.i], el = Math.max(0, (tt - B.phaseStart) / 1000), left = Math.max(0, ph.dur - el);
     let sub = ph.type === "work" ? B_EFFORT[ph.zone] || "Hold it" : B_SUB[ph.type] || "";
     if (ph.spins) {
@@ -3736,6 +4038,7 @@ window.BikeLink = (function () {
     if (bn) { const msg = (B.note && t < B.noteUntil ? B.note : "") || (wakeAtRisk() ? WAKE_MSG : ""); bn.hidden = !msg; if (bn.textContent !== msg) bn.textContent = msg; }
   }
   function bikeSummaryText(r) {
+    if (isBikeFree(r)) return bFreeSummaryText(r);
     const lines = ["Sub-41 WattBike: week " + r.w + ", " + r.title + ", " + fmtDay(r.date), "Total " + fmtClock(r.dur * 1000) + (r.ftp ? ", FTP " + r.ftp + " W" : "")];
     bkOf(r).forEach((x) => lines.push(x.label + ": " + fmtClock(x.act * 1000) + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "") + ", target " + (x.zone === "build" ? x.lo + " rising to " + x.hi : x.lo + "–" + x.hi) + " W"));
     return lines.join("\n");
@@ -3746,11 +4049,12 @@ window.BikeLink = (function () {
     let h = '<section class="view done" aria-labelledby="doneTitle">' + (past ? '<button type="button" class="link-btn back" data-act="back-runs">‹ Runs</button>' :
       acts ? '<button type="button" class="link-btn back" data-act="back-acts">‹ Activities</button>' : "") +
       '<h1 class="done-title" id="doneTitle">' + (r.complete ? "Done." : "Saved.") + "</h1>";
-    h += '<p class="done-meta">' + (past || acts ? esc(fmtDay(r.date)) + " · " : "") + "Week " + r.w + " · " + esc(r.title) + "</p>";
+    h += '<p class="done-meta">' + (past || acts ? esc(fmtDay(r.date)) + " · " : "") + (isBikeFree(r) ? "" : "Week " + r.w + " · ") + esc(r.title) + "</p>";
     h += "<p><strong>" + fmtClock(r.dur * 1000) + "</strong> on the WattBike" + (r.ftp ? " · FTP " + r.ftp + " W" : "") + "</p>";
-    h += '<ul class="summary">' + bkOf(r).map((x) => "<li><span>" + esc(x.label + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "")) + "</span><span>" + fmtClock(x.act * 1000) + " · " +
-      (x.zone === "build" ? x.lo + "→" + x.hi : x.lo + "–" + x.hi) + " W</span></li>").join("") + "</ul>";
-    h += '<p class="fine">The page can\'t read the bike, so this saves the time in each block and its target watts.</p>';
+    if (isBikeFree(r)) h += bFreeDoneBody(r);
+    else h += '<ul class="summary">' + bkOf(r).map((x) => "<li><span>" + esc(x.label + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "")) + "</span><span>" + fmtClock(x.act * 1000) + " · " +
+      (x.zone === "build" ? x.lo + "→" + x.hi : x.lo + "–" + x.hi) + " W</span></li>").join("") + "</ul>" +
+      '<p class="fine">The page can\'t read the bike, so this saves the time in each block and its target watts.</p>';
     h += '<div class="done-actions"><button type="button" class="btn" data-act="copy-run">Copy summary</button>';
     if (ui.copyText) h += '<textarea class="copy-box" id="copyBox" readonly>' + esc(ui.copyText) + "</textarea>";
     h += "</div>" + delBoxHtml();
@@ -4803,6 +5107,8 @@ window.BikeLink = (function () {
       case "plan": return renderPlan();
       case "freeHub": return renderFreeHub();
       case "acts": return renderActs();
+      case "wbHub": return renderWbHub();
+      case "wbWork": return renderWbWork();
       case "runSetup": return renderRunSetup();
       case "freeSetup": return ui.free ? renderFree() : (ui.view = "home", renderHome());
       case "run": return R ? renderRun() : (ui.view = "home", renderHome());
@@ -4844,7 +5150,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "27 Dec 2026 · WattBike gear buttons (stage 1c)";
+  const APP_VER = "28 Dec 2026 · WattBike workouts (new section, stage 1 of 3)";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -4860,8 +5166,8 @@ window.BikeLink = (function () {
   }
   function allActs() {
     const out = [];
-    RS.history.forEach((r) => { const avg = runAvg(r), tm = isTm(r), est = tm && r.tm && r.tm.ask ? "~" : ""; out.push({ k: "run", id: r.date, date: r.date, w: okWeek(r.w, r.date), dist: r.dist || 0, title: r.title || "Run", tm: tm,
-      sub: [dayText(r.date), r.bike ? "WattBike" : tm ? "Treadmill" : "Outdoor", isManual(r) ? "Manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", avg ? est + fmtPace(avg) + "/km" : ""] }); });
+    RS.history.forEach((r) => { const avg = runAvg(r), tm = isTm(r), est = tm && r.tm && r.tm.ask ? "~" : ""; out.push({ k: "run", id: r.date, date: r.date, w: okWeek(r.w, r.date), dist: r.bike ? 0 : r.dist || 0, title: r.title || "Run", tm: tm,
+      sub: [dayText(r.date), isBikeFree(r) ? "Free" : "", r.bike ? "WattBike" : tm ? "Treadmill" : "Outdoor", isManual(r) ? "Manual" : "", r.dist != null ? est + fmtDist(r.dist) : "", r.dur != null ? fmtClock(r.dur * 1000) : "", avg ? est + fmtPace(avg) + "/km" : "", isBikeFree(r) && r.ride && r.ride.avg != null ? r.ride.avg + " W" : ""] }); });
     S.sessions.forEach((x) => out.push({ k: "lift", id: liftKey(x), date: x.date || "", w: okWeek(x.week, x.date), title: sessName(x),
       sub: [dayText(x.date), "Strength", isManual(x) ? "Manual" : "", x.durationSec != null ? Math.max(1, Math.round(x.durationSec / 60)) + " min" : ""] }));
     PD.items.forEach((p) => out.push({ k: "padel", id: p.id, date: p.date, w: p.w, title: "Padel", sub: [dayText(p.date), "Padel"] }));
@@ -5177,6 +5483,8 @@ window.BikeLink = (function () {
   }
   function bcTick() { if (BS.status === "on") bcPaint(); bcWake(); }
   LINK.onChange((what) => {
+    if (bLinkEvent(what)) { if (what === "lost") { bcStopHold(); bcWake(); } return; } // a ride is on: only the ride sets the bike
+    if (what === "live") wbPaint();
     if (what === "live") { if ((BS.live.cadence || 0) > 0 || (BS.live.watts || 0) > 0) bcPedalAt = Date.now(); bcPaint(); return; }
     // The bike's gear buttons: in Target watts they move the target, 5 W a press. In Gradient the bike changes gear itself
     if (what === "shift") {
@@ -5190,13 +5498,15 @@ window.BikeLink = (function () {
       if (BS.can[bcMode]) { bcVal = bcEasy(bcMode); if (BS.control) LINK.set(bcMode, bcVal); }
       clearInterval(bcStale); bcStale = setInterval(bcTick, 1000); bcWake();
       say("Bike connected.", false);
+      if (wbOpen()) render();
       if (ui.view === "home") { renderHome(); const v = app.querySelector(".view"); if (v) v.scrollTop = 0; }
       return;
     }
     if (what === "refused" && !BS.can[bcMode] && bcModes().length) { bcMode = bcModes()[0]; bcSend(bcEasy(bcMode)); }
-    if (what === "lost") { bcStopHold(); beep(440, 0.25, 0.3); say("Bike connection lost.", false); if (ui.view !== "home") wkToast("WattBike connection lost. Reconnect on home.", false); }
+    if (what === "lost") { bcStopHold(); beep(440, 0.25, 0.3); say("Bike connection lost.", false); if (ui.view !== "home" && !wbOpen()) wkToast("WattBike connection lost. Reconnect on home.", false); }
     if (what === "off" || what === "lost") bcWake();
     if (what === "off") clearInterval(bcStale);
+    if (wbOpen() && what !== "sent") { const v = app.querySelector(".view"), y = v ? v.scrollTop : 0; render(); const n = app.querySelector(".view"); if (n) n.scrollTop = y; }
     if (ui.view === "home") { if (what === "off") renderHome(); else bcDraw(); }
   });
   function bcCopy(text, b) {
@@ -5284,7 +5594,7 @@ window.BikeLink = (function () {
     }
     h += "</section>";
     h += '<div class="go-list"><button type="button" class="go-btn primary" data-act="plan"><span class="go-word">Continue with plan</span><span class="go-sub">This week\'s schedule. Start today\'s session, or any other.</span></button>' +
-      '<button type="button" class="go-btn" data-act="free-hub"><span class="go-word">Free workout</span><span class="go-sub">A free run or free weights, outside the plan</span></button></div>';
+      '<button type="button" class="go-btn" data-act="free-hub"><span class="go-word">Free workout</span><span class="go-sub">A free run, free weights or the WattBike, outside the plan</span></button></div>';
     if (!bcLinked()) h += bikeCardHtml();
     h += '<button type="button" class="link-btn acts-link" data-act="acts">Activities ›</button>';
     h += '<p class="fine app-ver">Version ' + esc(APP_VER) + "</p>";
@@ -5372,9 +5682,167 @@ window.BikeLink = (function () {
     h += '<header><p class="label">Sub-41 v2 · outside the plan</p><h1 class="title" id="fwTitle">Free workout</h1><p class="lede">One-off sessions. They\'re saved in Activities, but never tick off or change a plan session.</p></header>';
     if (CC) h += circUnfinishedHtml();
     h += '<div class="go-list"><button type="button" class="go-btn" data-act="go-free"><span class="go-word">Free run</span><span class="go-sub">Pick the type (easy, tempo, threshold, intervals or race) and the distance. The app works out the pacing.</span></button>' +
-      '<button type="button" class="go-btn" data-act="go-circ"><span class="go-word">Free weights</span><span class="go-sub">A 30-min circuit: whole body or the areas you pick. 40 s work, 20 s rest.</span></button></div>';
+      '<button type="button" class="go-btn" data-act="go-circ"><span class="go-word">Free weights</span><span class="go-sub">A 30-min circuit: whole body or the areas you pick. 40 s work, 20 s rest.</span></button>' +
+      '<button type="button" class="go-btn" data-act="wb-hub"><span class="go-word">WattBike</span><span class="go-sub">Workouts where the app sets the bike and coaches you. Climbs and your own routes are coming.</span></button></div>';
     h += "</section>";
     app.innerHTML = h;
+  }
+
+  // ----- WattBike page (28 Dec): Workouts, Real climbs and My routes, from Free workout -----
+  const wbState = { tab: "work", id: null };
+  // The connection: the home card until it's connected, then one line with a live number
+  function wbLinkHtml() {
+    if (BS.status !== "on" || BS.error) return bikeCardHtml();
+    return '<div class="panel" id="wbLink"><div class="panel-row"><div><p class="status"><span class="dot good"></span>Connected <span class="soft">· ' + esc(BS.name) + '</span></p><p class="status-note" id="wbLive"></p></div>' +
+      '<button type="button" class="btn small" data-act="bc-off">Disconnect</button></div></div>';
+  }
+  function wbPaint() {
+    const e = $("wbLive"); if (!e) return;
+    const v = !BS.can.watts ? "This bike won't let the app set watts, so you'll set them yourself." : bcFresh() ? Math.round(BS.live.watts || 0) + " W · " + Math.round(BS.live.cadence || 0) + " rpm" : "Pedal to see your watts.";
+    if (e.textContent !== v) e.textContent = v;
+  }
+  const wbOpen = () => ui.view === "wbHub" || ui.view === "wbWork";
+  // Profile: time across, watts up, hard blocks in blue, a dashed line at your FTP
+  function wbChart(x, big) {
+    const W = 340, H = big ? 120 : 44, top = 1.3, y = (p) => H - Math.min(top, p) / top * H;
+    let at = 0, g = "";
+    x.ph.forEach((p) => {
+      const x0 = at / x.total * W, x1 = (at + p.dur) / x.total * W - (x.ph.length > 20 ? 0.6 : 1.5); at += p.dur;
+      const q = p.p || [1.05, 1.05], a = p.ramp ? q[0] : (q[0] + q[1]) / 2, b = p.ramp ? q[1] : a;
+      g += '<path class="' + (p.hard ? "h" : "e") + '" d="M' + x0.toFixed(1) + " " + H + "V" + y(a).toFixed(1) + "L" + x1.toFixed(1) + " " + y(b).toFixed(1) + "V" + H + 'Z"/>';
+    });
+    if (big) g += '<line x1="0" x2="' + W + '" y1="' + y(1).toFixed(1) + '" y2="' + y(1).toFixed(1) + '"/>';
+    return '<svg class="wb-chart" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" style="height:' + (big ? "7.5rem" : "2.75rem") + '" ' + (big ? 'role="img" aria-label="Effort through the workout. The dashed line is your FTP."' : 'aria-hidden="true"') + ">" + g + "</svg>";
+  }
+  function wbSteps(x) {
+    let h = '<ol class="steps">';
+    const li = (what, sub, how) => { h += '<li><span class="what">' + esc(what) + "<span>" + esc(sub) + '</span></span><span class="how">' + esc(how) + "</span></li>"; };
+    const tx = (p) => (p.type === "test" ? "All-out, on your own gears" : bRange(Object.assign({ ramp: p.ramp }, bLoHi(p))) + " W" + (p.hard ? " (" + Math.round(p.p[0] * 100) + (p.p[1] !== p.p[0] ? "–" + Math.round(p.p[1] * 100) : "") + "% of FTP)" : ""));
+    for (let i = 0; i < x.ph.length; i++) {
+      const p = x.ph[i];
+      if (p.set) { const r = x.ph[i + 1]; li("Set " + p.set, p.of + " × 30 s at " + tx(p) + ", then 30 s easy at " + tx(r), p.of + " min"); i += p.of * 2 - 1; }
+      else if (/^Effort 1 /.test(p.label)) { const r = x.ph[i + 1], n = +p.label.split(" of ")[1]; li(n + " efforts of " + bDur(p.dur), tx(p), n + " × " + bDur(p.dur)); li("Easy between", tx(r), bDur(r.dur)); i += n * 2 - 2; }
+      else li(p.label, tx(p), bDur(p.dur));
+    }
+    return h + "</ol>";
+  }
+  function renderWbHub() {
+    document.body.setAttribute("data-phase", "idle");
+    let h = '<section class="view scroll" aria-labelledby="wbTitle">' + freeBackLink();
+    h += '<header><p class="label">Sub-41 v2 · outside the plan</p><h1 class="title" id="wbTitle">WattBike</h1><p class="lede">The app sets the bike and talks you through it. You just pedal.</p></header>';
+    h += '<div class="seg" role="group" aria-label="Kind of ride">' + [["work", "Workouts"], ["climbs", "Real climbs"], ["routes", "My routes"]].map((t) => '<button type="button" data-act="wb-tab" data-t="' + t[0] + '" aria-pressed="' + (wbState.tab === t[0]) + '">' + t[1] + "</button>").join("") + "</div>";
+    if (wbState.tab === "work") {
+      h += wbLinkHtml() + '<ul class="run-list wb-list">' + bLib.map((x) => '<li><button type="button" class="run-row" data-act="wb-open" data-id="' + x.id + '"><span class="rr-main"><span class="rr-title">' + esc(x.name) + '</span><span class="rr-sub">' + esc(x.sub) + "</span>" + wbChart(x, false) + '</span><span class="rr-pace">' + Math.round(x.total / 60) + " min ›</span></button></li>").join("") + "</ul>";
+    } else h += '<div class="panel"><p class="status">Coming next</p><p class="status-note">' + (wbState.tab === "climbs" ? "Winnats Pass, Holme Moss, Cat and Fiddle, Sa Calobra and Alpe d'Huez, at their real gradients." : "Bring in a GPX file or type in your own route, then ride it.") + "</p></div>";
+    app.innerHTML = h + "</section>";
+    bcPaint(); wbPaint();
+  }
+  function renderWbWork() {
+    const x = bLibOf(wbState.id); if (!x) { ui.view = "wbHub"; return renderWbHub(); }
+    document.body.setAttribute("data-phase", "idle");
+    const on = bOnBike();
+    let h = '<section class="view scroll" aria-labelledby="wbTitle"><button type="button" class="link-btn back" data-act="wb-hub">‹ WattBike</button>';
+    h += '<header><p class="label">WattBike workout · ' + Math.round(x.total / 60) + ' min</p><h1 class="title" id="wbTitle">' + esc(x.name) + '</h1><p class="lede">' + esc(x.sub) + "</p></header>";
+    h += wbChart(x, true) + '<p class="fine wb-key">Dashed line: your FTP, ' + BK.ftp + " W</p>";
+    h += wbSteps(x) + '<p class="total">' + Math.round(x.total / 60) + " minutes in total.</p>";
+    h += wbLinkHtml();
+    h += '<div class="panel"><div class="panel-row"><div><p class="status">Your FTP</p><p class="status-note">Every target is a share of this, your plan\'s bike sessions too.</p></div>' +
+      '<div class="ftp-wrap"><input id="ftpIn" class="ftp-input" type="number" inputmode="numeric" min="100" max="600" step="5" value="' + BK.ftp + '" aria-label="FTP in watts"><span>W</span></div></div></div>';
+    h += '<div class="panel"><div class="panel-row"><div><p class="status">Voice cues</p><p class="status-note">Through your headphones or the phone speaker.</p></div><button type="button" class="btn small" data-act="test-voice-wb">Test voice</button></div></div>';
+    h += '<p class="fine">' + (x.id === "ftp" ? "For the 20 minutes the bike goes to a gentle slope and your gears set the effort. − and + change the slope. You\'re asked before your saved FTP changes. " : "The gear buttons and − / + move the target 5 W, for that block only" + (x.id === "3030" ? " (here, for the rest of the set)" : "") + ". ") +
+      "Keep the page open with the screen on.</p>";
+    h += '<div class="sticky-bar">' + (wakeWontWork() ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(WAKE_WARN.replace("the run", "the ride")) + "</p>" : "") +
+      (on ? "" : '<p class="banner" role="status"><span class="dot warn"></span>Bike not connected. You can still start, and set the watts on the bike yourself.</p>') +
+      '<button type="button" class="btn primary wide" data-act="wb-start">Start ' + esc(x.id === "3030" || x.id === "ftp" ? x.name : x.name.toLowerCase()) + "</button></div></section>";
+    app.innerHTML = h;
+    bcPaint(); wbPaint();
+  }
+
+  // ----- The ride screen for these rides (paintBike and renderBike hand over to it) -----
+  function bFreeStage(ph) {
+    const live = BS.status === "on", test = ph.type === "test", set = live && (test ? BS.can.grade : BS.can.watts);
+    let h = '<div class="count tm" id="big" aria-hidden="true"></div><div class="bar" aria-hidden="true"><div id="barFill"></div></div>';
+    if (live) h += '<div class="pace-row"><div class="pace-box"><span class="label">Watts</span><span class="pace-val wb-w" id="bWatts">–</span></div><div class="pace-box"><span class="label">Cadence</span><span class="pace-val wb-w" id="bCad">–</span></div></div>';
+    if (set) h += '<div class="bc-step wb-step"><button type="button" class="step-btn" data-act="bike-minus" aria-label="Easier"' + (B.paused ? " disabled" : "") + '>−</button><div class="bc-set"><span class="label" id="bTgtLbl">' + (test ? "Slope" : "Target") + '</span><span class="bc-num" id="bTarget"></span></div><button type="button" class="step-btn" data-act="bike-plus" aria-label="Harder"' + (B.paused ? " disabled" : "") + ">+</button></div>";
+    else h += '<div class="pace-box"><span class="label">' + (test ? "All-out" : "Target · set it on the bike") + '</span><span class="pace-val" id="bTarget"></span></div>';
+    if (BS.status === "lost" || BS.status === "connecting") h += '<button type="button" class="btn wide" data-act="bc-reconnect"' + (BS.status === "connecting" ? " disabled>Reconnecting…" : ">Reconnect the bike") + "</button>";
+    else if (BS.status === "off" && LINK.supported()) h += '<button type="button" class="btn" data-act="bc-connect">Connect the bike</button>';
+    else if (live && BS.error && !BS.control) h += '<button type="button" class="btn" data-act="bike-retry">Try the bike again</button>';
+    return h;
+  }
+  const B_FSUB = { warm: "Building up gently", cool: "Spin your legs out", easy: "Easy and steady", rest: "Spin easy", work: "Hold it", test: "As hard as you can hold" };
+  function paintFree(t) {
+    const ph = B.phases[B.i], el = bEl(t), left = Math.max(0, ph.dur - el), ok = bcFresh(), L = BS.live;
+    const set = (id, v) => { const e = $(id); if (e && e.innerHTML !== v) e.innerHTML = v; };
+    let after = 0; for (let i = B.i + 1; i < B.phases.length; i++) after += B.phases[i].dur;
+    const eased = BS.status === "on" && !B.paused && ph.type !== "test" && BS.can.watts && (B.ease.f < 1 || B.buildAt);
+    const avg = bAvgOf(ph.st);
+    set("phaseSub", B.paused ? "Paused" + (BS.status === "on" ? ". The bike's on easy." : "") : eased ? (B.buildAt ? "Building back up to the target" : "Eased off. Spin up and it comes back.") : ph.type === "test" && avg ? "Average so far " + avg + " W" : B_FSUB[ph.type]);
+    set("big", fmtClock(left * 1000));
+    set("bWatts", ok && L.watts != null ? Math.round(L.watts) + "<small> W</small>" : "–");
+    set("bCad", ok && L.cadence != null ? Math.round(L.cadence) + "<small> rpm</small>" : "–");
+    if (ph.type === "test") set("bTarget", BS.status === "on" && BS.can.grade ? B.grade.toFixed(1) + "<small> %</small>" : "About " + r5(BK.ftp / 0.95) + "<small> W to start</small>");
+    else set("bTarget", (bOnBike() ? bAim(ph, el) : ph.ramp ? "~" + bNowW(ph, el) : bRange(ph)) + "<small> W</small>");
+    const n = ph.type !== "test" && bOnBike() ? bNudge0(ph) : 0;
+    if (ph.type !== "test") set("bTgtLbl", "Target" + (n ? " " + (n > 0 ? "+" : "−") + Math.abs(n) : ""));
+    set("totalClock", fmtClock((left + after) * 1000) + " to go");
+    const fill = $("barFill"); if (fill) fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, el / ph.dur)).toFixed(4) + ")";
+    const bn = $("banner");
+    if (bn) {
+      const msg = BS.status === "lost" || (BS.status === "connecting" && B.linked) ? "Bike connection lost. It may stay on its last setting: use its gears to ease it." :
+        BS.status === "on" && BS.error ? BS.error : (B.note && t < B.noteUntil ? B.note : "") || (wakeAtRisk() ? WAKE_MSG : "");
+      bn.hidden = !msg; if (bn.textContent !== msg) bn.textContent = msg;
+    }
+  }
+
+  // ----- The finish screen's extra parts for these rides -----
+  const isBikeFree = (r) => !!(r && r.bike && r.kind === "free");
+  // Blocks as shown: a set of 30/30s becomes two lines (its hard efforts and its easy ones)
+  function bRows(r) {
+    const out = [], by = {};
+    bkOf(r).forEach((x) => {
+      if (!x.set) { out.push({ name: x.label + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : ""), x: x }); return; }
+      const k = x.set + x.type; let g = by[k];
+      if (!g) { g = by[k] = { name: "Set " + x.set + (x.type === "work" ? " · hard" : " · easy"), x: { act: 0, tgt: 0, avg: null }, n: 0, tt: 0, at: 0, aw: 0 }; out.push(g); }
+      g.n++; g.x.act += x.act; g.tt += (x.tgt || 0) * x.act; if (x.avg != null) { g.at += x.act; g.aw += x.avg * x.act; }
+      g.x.tgt = g.x.act ? Math.round(g.tt / g.x.act) : 0; g.x.avg = g.at ? Math.round(g.aw / g.at) : null;
+    });
+    return out.map((o) => ({ name: o.name + (o.n ? " × " + o.n : ""), time: fmtClock(o.x.act * 1000), tgt: o.x.tgt, avg: o.x.avg }));
+  }
+  function bFreeSummaryText(r) {
+    const s = r.ride || {}, lines = ["Sub-41 WattBike, free ride: " + r.free.name + ", " + fmtDay(r.date), "Total " + fmtClock(r.dur * 1000) + ", FTP " + r.ftp + " W" + (r.complete ? "" : ", ended early")];
+    if (s.avg != null) lines.push("Average " + s.avg + " W, max " + s.max + " W" + (s.cad != null ? ", cadence " + s.cad + " rpm" : "") + ", " + s.kj + " kJ (about " + s.kcal + " kcal)");
+    else lines.push("Bike not connected, so no watts were recorded");
+    bRows(r).forEach((x) => lines.push(x.name + ": " + x.time + (x.tgt ? ", target " + x.tgt + " W" : "") + (x.avg != null ? ", rode " + x.avg + " W" : "")));
+    if (r.test && r.test.ftp) lines.push("FTP test: " + r.test.avg + " W for 20 min, FTP " + r.test.ftp + " W");
+    return lines.join("\n");
+  }
+  function bTestHtml(r) {
+    const x = r.test; if (!x) return "";
+    if (!x.ftp) return '<div class="panel"><p class="status">No FTP result</p><p class="status-note">' + esc(x.why || "") + "</p></div>";
+    let h = '<div class="panel"><p class="label">Your FTP from this test</p><p class="bc-num">' + x.ftp + "<small> W</small></p><p class=\"status-note\">95% of your " + x.avg + " W average." + (x.paused ? " You paused during the 20 minutes, so it may read high." : "") + "</p>";
+    if (x.ans === "yes") h += '<p class="status">Saved as your FTP ✓</p>';
+    else if (x.ans === "no") h += '<p class="status-note">Not saved. You kept ' + x.old + " W.</p>";
+    else if (x.ftp < 100 || x.ftp > 600) h += '<p class="status-note">That\'s outside the 100–600 W the app allows, so it can\'t be saved.</p>';
+    else if (x.ftp === BK.ftp) h += '<p class="status">The same as your saved FTP.</p>';
+    else h += '<p class="status">Change your saved FTP from ' + BK.ftp + " to " + x.ftp + ' W?</p><p class="status-note">Your bike targets change with it, the plan\'s WattBike sessions included.</p><button type="button" class="btn primary" data-act="ftp-yes">Use ' + x.ftp + ' W</button><button type="button" class="btn" data-act="ftp-no">Keep ' + BK.ftp + " W</button>";
+    return h + "</div>";
+  }
+  function bFtpAnswer(yes) {
+    const r = ui.lastRun; if (!r || !r.test || !r.test.ftp || r.test.ans) return;
+    r.test.old = BK.ftp; r.test.ans = yes ? "yes" : "no";
+    if (yes) { BK.ftp = r.test.ftp; saveBike(); }
+    saveRuns(); render();
+  }
+  function bFreeDoneBody(r) {
+    const s = r.ride || {}, box = (l, v, u) => '<div class="pace-box"><span class="label">' + l + '</span><span class="pace-val">' + v + "<small> " + u + "</small></span></div>";
+    let h = bTestHtml(r);
+    if (s.avg != null) h += '<div class="pace-row">' + box("Average", s.avg, "W") + box("Max", s.max, "W") + (s.cad != null ? box("Cadence", s.cad, "rpm") : "") + box("Energy", s.kj, "kJ") + '</div><p class="fine">About ' + s.kcal + " kcal, estimated from your energy. Cadence leaves out coasting.</p>";
+    else h += '<p class="soft">The bike wasn\'t connected, so there are no watts to show.</p>';
+    if (s.avg != null && s.miss > 20) h += '<p class="fine">No numbers from the bike for ' + fmtClock(s.miss * 1000) + " of it, so that part isn't in the averages.</p>";
+    h += '<table class="wb-table"><thead><tr><th scope="col">Block</th><th scope="col">Time</th><th scope="col">Target</th><th scope="col">Rode</th></tr></thead><tbody>' +
+      bRows(r).map((x) => '<tr><th scope="row">' + esc(x.name) + "</th><td>" + x.time + "</td><td>" + (x.tgt ? x.tgt + " W" : "–") + "</td><td>" + (x.avg != null ? x.avg + " W" : "–") + "</td></tr>").join("") + "</tbody></table>";
+    return h;
   }
 
   // ----- Activities (16 Dec): the list from home, on its own page, with Your data (back up and restore) under it -----
@@ -5527,7 +5995,7 @@ window.BikeLink = (function () {
     return h;
   }
   function runHistoryHtml() {
-    const hs = RS.history.slice().reverse().slice(0, 10);
+    const hs = RS.history.filter((r) => !isBikeFree(r)).reverse().slice(0, 10); // free bike rides are in Activities
     let h = '<section class="history" aria-labelledby="rHistTitle"><h2 class="section-title" id="rHistTitle">Recent runs</h2>';
     if (!hs.length) return h + '<p class="soft">Your runs show up here. Tap one to see its splits, map and summary again.</p></section>';
     const withMap = new Set(RT.routes.map((x) => x.id));
@@ -7274,8 +7742,20 @@ window.BikeLink = (function () {
       case "bike-start": bcFree(); bStart(); break;
       case "bike-pause": bPause(); break;
       case "bike-skip": bSkip(); break;
-      case "bike-end": ui.confirmEnd = true; renderBike(); break;
-      case "bike-end-cancel": ui.confirmEnd = false; renderBike(); break;
+      // Ending a free ride stops the clock and eases the bike while it asks; Keep going builds back up
+      case "bike-end": ui.confirmEnd = true; if (B && B.free && !B.paused) { B.endHeld = true; bPause(); } else renderBike(); break;
+      case "bike-end-cancel": ui.confirmEnd = false; if (B && B.endHeld) { B.endHeld = false; bPause(); } else renderBike(); break;
+      case "bike-minus": bNudge(-1); break;
+      case "bike-plus": bNudge(1); break;
+      case "bike-retry": LINK.retry().then((ok) => { if (ok) BS.error = ""; if (bRiding()) { B.cmd = null; B.badSaid = false; B.buildAt = Date.now(); renderBike(); } }); break;
+      // WattBike page
+      case "wb-hub": ui.view = "wbHub"; ui.lastRun = null; render(); break;
+      case "wb-tab": wbState.tab = b.getAttribute("data-t"); render(); break;
+      case "wb-open": wbState.id = b.getAttribute("data-id"); ui.view = "wbWork"; render(); break;
+      case "wb-start": bFreeStartRide(wbState.id); break;
+      case "test-voice-wb": say("Effort 2 of 4. " + r5(BK.ftp * 0.975) + " watts for 8 minutes.", true); beep(880, 0.15, 0.25); break;
+      case "ftp-yes": bFtpAnswer(true); break;
+      case "ftp-no": bFtpAnswer(false); break;
       case "bike-end-save": hush(); bFinish(Date.now(), false); break;
       case "bike-end-discard": bDiscard(); break;
       case "test-voice-bike": say("Interval 2 of 6. Target between " + bW("intervals")[0] + " and " + bW("intervals")[1] + " watts.", true); beep(880, 0.15, 0.25); break;
