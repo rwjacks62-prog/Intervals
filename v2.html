@@ -622,7 +622,7 @@ label.btn:active { transform: translateY(1px); }
 .f-finish strong { color: var(--fg); font-size: 1.15em; font-variant-numeric: tabular-nums; }
 @media (max-width: 360px) { .fields, .choices { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { body, .unlock.holding .unlock-fill { transition: none; } }
-/* WattBike card on home (27 Dec): connect, live numbers, − and + */
+/* WattBike card (27 Dec): connect, live numbers, − and + */
 .bike-card { gap: 0.8rem; }
 .bike-card .bc-title { margin-bottom: 0.25rem; }
 .bike-card .pace-box { background: var(--surface); }
@@ -646,6 +646,7 @@ label.btn:active { transform: translateY(1px); }
 .wb-chart .e { fill: var(--fg-soft); opacity: 0.45; }
 .wb-chart line { stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .wb-key { margin-top: -0.6rem; }
+.wb-just .section-title { margin-bottom: 0.25rem; }
 .wb-list .rr-main { flex: 1; gap: 0.3rem; }
 .wb-list .run-row { padding: 0.9rem 0; }
 .pace-val.wb-w { font-size: 3.2rem; line-height: 0.95; }
@@ -5150,7 +5151,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "28 Dec 2026 · WattBike workouts (new section, stage 1 of 3)";
+  const APP_VER = "28 Dec 2026 · Connect moved to the WattBike workouts (stage 1b)";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -5382,7 +5383,7 @@ window.BikeLink = (function () {
       '<div class="notice-actions">' + (old ? "" : '<button type="button" class="btn primary" data-act="lift-resume">Resume</button>') + close + "</div></div>";
   }
   // =====================================================================
-  // WattBike card on home (27 Dec, stage 1): connect, live numbers, and − / + to change the resistance with no workout.
+  // WattBike card (27 Dec; on home until 28 Dec, now on the WattBike page and its workouts' start pages): connect, live numbers, and − / + to change the resistance with no workout.
   // The Bluetooth itself is in BikeLink, in its own script block above. Nothing here touches your saved activities.
   // =====================================================================
   const LINK = window.BikeLink, BS = LINK.state, BCKEY = "sub41-bike-ctl-v1"; // BCKEY: just which way − / + work
@@ -5394,7 +5395,6 @@ window.BikeLink = (function () {
   let bcMode = "grade", bcVal = 0, bcHelp = false, bcReady = false, bcInfo = false, bcAwake = false, bcPedalAt = 0, bcHold = null, bcHeld = false, bcStale = null, bcWattsAt = 0;
   try { const d = JSON.parse(localStorage.getItem(BCKEY) || "null"); if (d && BMODES[d.mode]) bcMode = d.mode; } catch (e) {}
   const bcModes = () => ["grade", "watts", "level"].filter((m) => BS.can[m]);
-  const bcLinked = () => BS.status === "on" || BS.status === "lost";
   function bcLimits(m) {
     const r = BS.range[m];
     if (m === "grade") return { min: 0, max: 20 };
@@ -5499,15 +5499,13 @@ window.BikeLink = (function () {
       clearInterval(bcStale); bcStale = setInterval(bcTick, 1000); bcWake();
       say("Bike connected.", false);
       if (wbOpen()) render();
-      if (ui.view === "home") { renderHome(); const v = app.querySelector(".view"); if (v) v.scrollTop = 0; }
       return;
     }
     if (what === "refused" && !BS.can[bcMode] && bcModes().length) { bcMode = bcModes()[0]; bcSend(bcEasy(bcMode)); }
-    if (what === "lost") { bcStopHold(); beep(440, 0.25, 0.3); say("Bike connection lost.", false); if (ui.view !== "home" && !wbOpen()) wkToast("WattBike connection lost. Reconnect on home.", false); }
+    if (what === "lost") { bcStopHold(); beep(440, 0.25, 0.3); say("Bike connection lost.", false); if (!wbOpen()) wkToast("WattBike connection lost. Reconnect on the WattBike page.", false); }
     if (what === "off" || what === "lost") bcWake();
     if (what === "off") clearInterval(bcStale);
     if (wbOpen() && what !== "sent") { const v = app.querySelector(".view"), y = v ? v.scrollTop : 0; render(); const n = app.querySelector(".view"); if (n) n.scrollTop = y; }
-    if (ui.view === "home") { if (what === "off") renderHome(); else bcDraw(); }
   });
   function bcCopy(text, b) {
     const no = () => { const t = $("bcDetails"); if (t) { t.focus(); t.select(); } else wkToast(text, false); };
@@ -5580,7 +5578,6 @@ window.BikeLink = (function () {
       (pre ? "Week 1 starts Mon 16 Nov" : after ? "Plan finished" : "Week " + w + ' <span class="soft">of 10' + (isLight(w) ? " · lighter week" : w === 10 ? " · race week" : "") + "</span>") + "</p></header>";
     if (C) h += unfinishedHtml(true);
     if (CC) h += circUnfinishedHtml();
-    if (bcLinked()) h += bikeCardHtml(); // riding: the bike comes to the top
     h += '<section class="home-day" aria-labelledby="todayTitle"><div class="day-head"><h2 class="section-title" id="todayTitle">Today</h2><span class="soft">' + esc(fmtDay(new Date())) + "</span></div>";
     if (pre) h += '<div class="today-item"><div><p class="what">Your plan starts on Monday</p><p class="sub">Try the tools now: check GPS and voice, and look at the strength exercises.</p></div></div>';
     else if (after) h += '<div class="today-item"><div><p class="what">You\'ve finished the 10-week plan</p><p class="sub">Free run and free weights are under Free workout. All your activities are saved.</p></div></div>';
@@ -5595,12 +5592,10 @@ window.BikeLink = (function () {
     h += "</section>";
     h += '<div class="go-list"><button type="button" class="go-btn primary" data-act="plan"><span class="go-word">Continue with plan</span><span class="go-sub">This week\'s schedule. Start today\'s session, or any other.</span></button>' +
       '<button type="button" class="go-btn" data-act="free-hub"><span class="go-word">Free workout</span><span class="go-sub">A free run, free weights or the WattBike, outside the plan</span></button></div>';
-    if (!bcLinked()) h += bikeCardHtml();
     h += '<button type="button" class="link-btn acts-link" data-act="acts">Activities ›</button>';
     h += '<p class="fine app-ver">Version ' + esc(APP_VER) + "</p>";
     h += "</section>";
     app.innerHTML = h;
-    bcPaint();
   }
 
   // ----- Plan (16 Dec, was Workouts): Start today's activity, Run and Strength, and this week's plan with Edit week -----
@@ -5732,7 +5727,8 @@ window.BikeLink = (function () {
     h += '<header><p class="label">Sub-41 v2 · outside the plan</p><h1 class="title" id="wbTitle">WattBike</h1><p class="lede">The app sets the bike and talks you through it. You just pedal.</p></header>';
     h += '<div class="seg" role="group" aria-label="Kind of ride">' + [["work", "Workouts"], ["climbs", "Real climbs"], ["routes", "My routes"]].map((t) => '<button type="button" data-act="wb-tab" data-t="' + t[0] + '" aria-pressed="' + (wbState.tab === t[0]) + '">' + t[1] + "</button>").join("") + "</div>";
     if (wbState.tab === "work") {
-      h += wbLinkHtml() + '<ul class="run-list wb-list">' + bLib.map((x) => '<li><button type="button" class="run-row" data-act="wb-open" data-id="' + x.id + '"><span class="rr-main"><span class="rr-title">' + esc(x.name) + '</span><span class="rr-sub">' + esc(x.sub) + "</span>" + wbChart(x, false) + '</span><span class="rr-pace">' + Math.round(x.total / 60) + " min ›</span></button></li>").join("") + "</ul>";
+      h += '<ul class="run-list wb-list">' + bLib.map((x) => '<li><button type="button" class="run-row" data-act="wb-open" data-id="' + x.id + '"><span class="rr-main"><span class="rr-title">' + esc(x.name) + '</span><span class="rr-sub">' + esc(x.sub) + "</span>" + wbChart(x, false) + '</span><span class="rr-pace">' + Math.round(x.total / 60) + " min ›</span></button></li>").join("") + "</ul>" +
+        '<div class="wb-just"><h2 class="section-title">Just ride</h2><p class="soft">No workout: connect, then set the bike yourself with − and +.</p></div>' + bikeCardHtml();
     } else h += '<div class="panel"><p class="status">Coming next</p><p class="status-note">' + (wbState.tab === "climbs" ? "Winnats Pass, Holme Moss, Cat and Fiddle, Sa Calobra and Alpe d'Huez, at their real gradients." : "Bring in a GPX file or type in your own route, then ride it.") + "</p></div>";
     app.innerHTML = h + "</section>";
     bcPaint(); wbPaint();
@@ -5743,9 +5739,8 @@ window.BikeLink = (function () {
     const on = bOnBike();
     let h = '<section class="view scroll" aria-labelledby="wbTitle"><button type="button" class="link-btn back" data-act="wb-hub">‹ WattBike</button>';
     h += '<header><p class="label">WattBike workout · ' + Math.round(x.total / 60) + ' min</p><h1 class="title" id="wbTitle">' + esc(x.name) + '</h1><p class="lede">' + esc(x.sub) + "</p></header>";
-    h += wbChart(x, true) + '<p class="fine wb-key">Dashed line: your FTP, ' + BK.ftp + " W</p>";
+    h += wbLinkHtml() + wbChart(x, true) + '<p class="fine wb-key">Dashed line: your FTP, ' + BK.ftp + " W</p>";
     h += wbSteps(x) + '<p class="total">' + Math.round(x.total / 60) + " minutes in total.</p>";
-    h += wbLinkHtml();
     h += '<div class="panel"><div class="panel-row"><div><p class="status">Your FTP</p><p class="status-note">Every target is a share of this, your plan\'s bike sessions too.</p></div>' +
       '<div class="ftp-wrap"><input id="ftpIn" class="ftp-input" type="number" inputmode="numeric" min="100" max="600" step="5" value="' + BK.ftp + '" aria-label="FTP in watts"><span>W</span></div></div></div>';
     h += '<div class="panel"><div class="panel-row"><div><p class="status">Voice cues</p><p class="status-note">Through your headphones or the phone speaker.</p></div><button type="button" class="btn small" data-act="test-voice-wb">Test voice</button></div></div>';
