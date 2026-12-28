@@ -18,6 +18,22 @@ The main link (`index.html`) now opens `v2.html`. To see the original page, open
 
 Saved data: nothing changed. No saved names or fields are new or re-written.
 
+## Calories (v2, 28 Dec, stage 1)
+
+A card on home (eaten, target, left) opens the **Calories** page: dinner, food, burned, weight and the week. It only reads saved workouts; it never changes them.
+
+- **Target** = burned − the day's gap, never under 1,900 kcal. Burned = resting (Mifflin-St Jeor, men) + 30% for everyday movement + exercise. Planned sessions count from the morning until they're done, then the real one does.
+- **Gap**, for 7 lb in 6 weeks: about 450 on interval and long-run days and 640 on others, following the week as arranged. Where the 1,900 minimum stops a day having its full gap, the ordinary days take the rest, then the hard days (up to 600). Other goals scale from these. Outside the start and end dates: maintenance.
+- **Exercise, above resting (est.)**: runs 0.95 kcal per kg per km; strength 3.5, circuits 5 and padel 4.5 kcal per kg per hour; rides use their saved calories less resting, otherwise target watts and time. Padel is 90 minutes unless changed for that game.
+- **Oura**: a typed number replaces the exercise estimates and the everyday allowance. They're never added together.
+- **Weight**: the same saved weight as the WattBike climbs. A weigh-in updates it. With 2 weeks of weigh-ins, a weekly check may suggest up to 100 kcal a day more or less.
+- **Dinners** come from the meal planner's `meals.js` (`kcal` and `prot` per portion) and its private `plan.json`, read with a read-only key typed in on the phone. Copies are kept for when there's no signal.
+- Until the plan covers weeks 11 to 15 (stage 2), weeks 10 on count as normal weeks in the "adds up to" figure.
+
+Saved data, new names only: `sub41-cal-v1` (details, food, favourites, Oura, padel lengths, accepted changes), `sub41-weight-v1` (weigh-ins), `sub41-dinners-v1` (copies of the dinners and plan). All are in backups, and restoring an older backup leaves them alone. The key is saved as `calories-plan-key`, so it's never in a backup.
+
+No weight, food or health figures belong in this repo: it's public.
+
 ## Free Strength: sets and reps (v2, 28 Dec)
 
 **Free workout → Strength → Strength**. Choose the total time (15–90 min, with the 3-minute warm-up) and the areas. The app builds 3 exercises for each area, 3 sets of each, and never drops any to fit.
