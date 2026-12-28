@@ -12,15 +12,30 @@ The main link (`index.html`) now opens `v2.html`. To see the original page, open
 
 - **Home:** Sub-41, the week ("Week 5 of 10") and today's sessions as you've arranged the week, with their details and Done ✓ (tap to open). On a rest day, or once today is done, it says so and shows the next session and its day. Unfinished notices stay at the top. Then two big buttons, **Continue with plan** and **Free workout**, a smaller **Activities** link, and the version line.
 - **Plan** (was Workouts): **Start today's activity** opens the start screen of the first session today not done yet, in the day's order (strength before a run on the same day, so it starts one, then the other). Padel is left out (it has Mark done). On a rest day, a padel-only day, once today is done or after the plan, it's greyed out and says why. Under it, the Run and Strength choices for any other plan session, then **This week** as before (Edit week, drag, Undo, Reset to plan, warnings, ticks, Mark done).
-- **Free workout:** **Free run** and **Free weights** (the Free strength circuit). Saved to Activities; never tick off or change a plan session.
-- **Activities:** the list from home (by plan week, newest first, open and delete), with **Your data** (back up and restore) under it. Free workouts show as "Free run · …" and "Free strength · …".
-- Back links: Plan, Free workout and Activities go to Home; Run and Strength setup go to Plan; Free run and Free strength setup go to Free workout. An activity goes back to where it was opened (Activities, or home).
+- **Free workout:** **Run**, **Strength** (then **Strength** or **Circuits**) and **WattBike**. Saved to Activities; never tick off or change a plan session. (Until 28 Dec: Free run and Free weights.)
+- **Activities:** the list from home (by plan week, newest first, open and delete), with **Your data** (back up and restore) under it. Free workouts show as "Free run · …", "Free strength · …" and "Free circuit · …" (circuits were called "Free strength" until 28 Dec; the old ones show as "Free circuit", with their saved data unchanged).
+- Back links: Plan, Free workout and Activities go to Home; Run and Strength setup go to Plan; Run (free) goes to Free workout; free Strength and Circuits go to the page that offers the two. An activity goes back to where it was opened (Activities, or home).
 
 Saved data: nothing changed. No saved names or fields are new or re-written.
 
-## Free strength (v2)
+## Free Strength: sets and reps (v2, 28 Dec)
 
-A 30-minute circuit outside the plan. **Free workout → Free weights** (next to Free run).
+**Free workout → Strength → Strength**. Choose the total time (15–90 min, with the 3-minute warm-up) and the areas. The app builds 3 exercises for each area, 3 sets of each, and never drops any to fit.
+
+- Never more than 12 reps in these sessions (a range that started at 12 becomes 10–12). The plan's own sessions keep their ranges.
+- Length = warm-up, get-ready, every set to the top of its reps at its tempo (both sides), changeovers and rests: what the voice actually runs.
+- Uses the first that fits: sets with 60–90 s rest; rests down to 30 s; supersets of different areas (15 s changeover, 30 s or more after each pair; an odd one out is done alone; never with one area). If none fits, it shows the time needed and Start is off. With 90 s rests and 2 minutes or more spare, it says you'll finish early.
+- Bigger lifts first, core last, fewest bench moves; one calf move at most. **Shuffle** gives another mix. Moves from your last free Strength session are less likely to come up.
+- Runs on the plan's strength engine, so the coaching, swaps, pause and resume are the same.
+- Weights start from the last time you did the move in a strength session (plan or free), never a circuit. The plan's suggestions never look at free sessions.
+
+Saved data: nothing existing is changed. Sessions are under their own key, `sub41-strength-free-v1` (`items`, `last`, `current`), and are in backups. Restoring a backup made before free Strength or circuits existed leaves the ones on the phone.
+
+## Circuits (v2, was Free strength)
+
+A circuit outside the plan. **Free workout → Strength → Circuits**.
+
+From 28 Dec you choose the **total time** (10–60 min), **work** (20–60 s) and **rest** (10–60 s), in steps of 5. It starts at 30 min, 40 s and 20 s, then remembers your last choices (`last`: `mins`, `work`, `rest`). Exercises = total time ÷ (work + rest), rounded down. Each saved circuit already had its own `work` and `rest`. Where the notes below say 30 exercises, 40 s or 20 s, that's the starting setting.
 
 - Pick **Whole body**, or any mix of legs, chest, back, shoulders, biceps, triceps and core. The last pick is remembered.
 - 30 exercises, 40 s work and 20 s rest each (no rest after the last), after a 15 s get-ready: 29:55 in all. Dumbbells and a bench only (37 moves, each counted under one main area).
@@ -64,7 +79,7 @@ Saved data: no names changed. Logged sessions are saved like ones done in the ap
 
 ## Free run (v2)
 
-A one-off run outside the plan. **Free workout → Free run**.
+A one-off run outside the plan. **Free workout → Run**.
 
 - Type: Easy, Tempo, Threshold, Intervals or Race. Distance: quick picks (3, 5, 8, 10, 12 km; 5K, 10K, half, marathon) or type any distance. Intervals: reps, rep length (distance or time) and jog recovery.
 - Every pace comes from **your current 10K time** (default 40:45, the plan goal; change it on the screen and it's remembered). With P = 10K pace: easy P + 70–100 s/km, tempo P + 20–30, threshold P + 10–15, intervals P − 10 to −5. Race: Riegel, 10K time × (distance ÷ 10)^1.06, at even pace. At 40:45 these are the plan's own paces.
