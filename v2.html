@@ -1510,28 +1510,51 @@ window.BikeLink = (function () {
   // ----- The bike's gear buttons (Wattbike's own messages, not part of the standard) -----
   // [count, model, message, …]: b6 = the gear it's now in; c9 or f0 = a button (2 up, 4 down), then 1 tap, 2 double, 4 hold.
   // Which ones arrive depends on the bike and its Hub settings, and one press can send both, so each press counts once.
-  let gear = null, gearAt = 0, btnAt = 0, btnMsg = 0, kinds = {};
-  const gearReset = () => { gear = null; gearAt = 0; btnAt = 0; btnMsg = 0; kinds = {}; S.shifters = false; S.shift = null; };
+  let gear = null, pressAt = 0, pressMsg = 0, kinds = {}, tap = null;
+  const gearReset = () => { gear = null; pressAt = 0; pressMsg = 0; kinds = {}; S.shifters = false; S.shift = null; };
   function onBike(e) {
-    const dv = e.target.value; if (!dv || dv.byteLength < 4) return;
+    const dv = e.target.value; if (!dv || !dv.byteLength) return;
+    if (tap) tap("bike", dv);
+    if (dv.byteLength < 4) return;
     const msg = dv.getUint8(2), v = dv.getUint8(3), now = Date.now(), isBtn = msg === 0xc9 || msg === 0xf0;
     // for Bike details: every button and gear change, and the first of each other kind
     if (isBtn || (msg === 0xb6 && v !== gear) || !kinds[msg]) note("Wattbike: " + hex(dv));
     kinds[msg] = true;
-    const press = (dir, steps) => { S.shift = { dir: dir, steps: steps }; tell("shift"); };
+    // One press can arrive as two different messages: the second kind within 0.6 s is the same press. No kind is ever
+    // shut out for good (28 Dec: one stray message used to do that)
+    const press = (dir, steps) => {
+      if (pressMsg && pressMsg !== msg && now - pressAt < 600) return;
+      pressMsg = msg; pressAt = now;
+      S.shift = { dir: dir, steps: steps }; tell("shift");
+    };
     if (msg === 0xb6) {
       if (!v || v > 60) return;
       const was = gear, d = v - was; gear = v;
       if (was === null || !d || Math.abs(d) > 3) return; // the first one only says where it is; a big jump isn't a press
-      if (btnMsg || now - (S.sentAt || 0) < 300) return; // the button itself is counted, or it's the bike answering a command of ours
-      gearAt = now; press(d > 0 ? 1 : -1, Math.abs(d));
+      if (now - (S.sentAt || 0) < 150) return;           // the bike answering a command of ours
+      press(d > 0 ? 1 : -1, Math.abs(d));
     } else if (isBtn) {
       const dir = v === 2 ? 1 : v === 4 ? -1 : 0, how = dv.byteLength > 4 ? dv.getUint8(4) : 1;
-      if (!dir || !how || (btnMsg && btnMsg !== msg)) return;
-      btnMsg = msg; btnAt = now;
-      if (gearAt && now - gearAt < 600) { gearAt = 0; return; } // its gear change came first and was counted
-      gearAt = 0; press(dir, how === 2 ? 2 : how === 4 ? 5 : 1);
+      if (dir && how) press(dir, how === 2 ? 2 : how === 4 ? 5 : 1);
     }
+  }
+  // Start listening. The first ask can fail while the bike is still busy connecting, so it's tried again
+  async function hearButtons(server, me) {
+    for (let n = 0; n < 3 && me === turn; n++) {
+      if (n) await new Promise((r) => setTimeout(r, 1500));
+      try { if (await limit(server.getPrimaryService(WB_SERVICE).then((x) => listen(x, WB_DATA, onBike, false)), 8000, "timeout")) { if (me === turn) S.shifters = true; return; } }
+      catch (e) { note("Gear buttons not available: " + e.message); }
+    }
+  }
+  // "Check the bike's buttons": everything the bike sends besides its ride numbers, kind by kind, for Bike details
+  function listenIn(on) {
+    if (!on) { tap = null; return; }
+    const seenK = {}; S.heard = { n: 0, kinds: seenK };
+    tap = (from, dv) => {
+      const k = from + " " + (from === "bike" && dv.byteLength > 2 ? ("0" + dv.getUint8(2).toString(16)).slice(-2) : ""), h = hex(dv).replace(/^\S+ ?/, from === "bike" ? "" : "$&");
+      const x = seenK[k] = seenK[k] || { n: 0, eg: [] }; x.n++; S.heard.n++;
+      if (x.eg.length < 8 && x.eg.indexOf(h) < 0) x.eg.push(h);
+    };
   }
 
   // ----- Commands (2AD9). Each one is answered: 80, the command, then 1 = done -----
@@ -1591,6 +1614,7 @@ window.BikeLink = (function () {
   }
   function onStatus(e) {
     const dv = e.target.value; if (!dv || !dv.byteLength) return;
+    if (tap) tap("status", dv);
     const op = dv.getUint8(0);
     if (op === 0xff) { note("The bike says another app took control"); S.control = false; S.error = "Another app has taken control of the bike. Close Wattbike Hub and Zwift fully, then tap Try again."; tell("refused"); }
   }
@@ -1638,8 +1662,7 @@ window.BikeLink = (function () {
       if (chars.control) { try { await takeControl(); } catch (e) {} mine(); }
       else S.can = { watts: false, grade: false, level: false };
       // The gear buttons are an extra: without them everything else still works
-      try { S.shifters = !!(await limit(server.getPrimaryService(WB_SERVICE).then((x) => listen(x, WB_DATA, onBike, false)), 8000, "timeout")); }
-      catch (e) { note("Gear buttons not available: " + e.message); }
+      await hearButtons(server, me);
       mine();
       if (dev.gatt.connected === false) throw new Error("dropped");
       S.name = dev.name || "Your bike"; S.status = "on";
@@ -1691,8 +1714,8 @@ window.BikeLink = (function () {
   function check() { if (S.status === "on" && dev && dev.gatt.connected === false) dropped(); }
   const details = () => ["Bike: " + (S.name || "–") + " (" + S.status + ")", "Controls: " + (Object.keys(S.can).filter((k) => S.can[k]).join(", ") || "none"),
     "Feature bytes: " + (S.flags || "–"), "Watts range: " + (S.range.watts ? S.range.watts.min + "–" + S.range.watts.max + " W, step " + S.range.watts.step : "–"),
-    "Gear buttons: " + (S.shifters ? "listening" : "no"), "Level range: " + (S.range.level ? S.range.level.min + "–" + S.range.level.max + ", step " + S.range.level.step : "none"), "", "Log:"].concat(S.log).join("\n");
-  return { state: S, supported: () => !!radio(), connect: connect, reconnect: reconnect, disconnect: disconnect, set: set, check: check, details: details,
+    "Gear buttons: " + (S.shifters ? "listening" : "no"), "Level range: " + (S.range.level ? S.range.level.min + "–" + S.range.level.max + ", step " + S.range.level.step : "none"), S.heard ? "Button check: " + (S.heard.verdict || "running") + "\n" + (Object.keys(S.heard.kinds).map((k) => "  " + k + " ×" + S.heard.kinds[k].n + ": " + S.heard.kinds[k].eg.join(" | ")).join("\n") || "  nothing received") : "Button check: not run", "", "Log:"].concat(S.log).join("\n");
+  return { state: S, supported: () => !!radio(), connect: connect, reconnect: reconnect, disconnect: disconnect, set: set, check: check, listenIn: listenIn, details: details,
            retry: () => takeControl().catch(() => false), onChange: (f) => { listeners.push(f); }, _parse: parseData };
 })();
 /* ===== BIKE BLUETOOTH — END ===== */
@@ -3739,15 +3762,15 @@ window.BikeLink = (function () {
   })();
   const bLibOf = (id) => bLib.find((x) => x.id === id);
   const bSpoken = (sec) => spokenGap(sec * 1000);
-  const TEST_GRADE = 1; // %: a gentle slope for the FTP test, so the gears cover everything from easy to flat out
-  // The app's own gears (28 Dec). While an app sets the slope, the bike's gears don't change the resistance, so the app does it:
-  // 22 gears, each about 8% harder to turn than the last. Gear 10 is the road as it is. A harder gear is sent to the bike as a
-  // steeper slope and an easier one as a gentler slope; your road speed always comes from your watts and the real gradient.
-  const GEARS = 22, GEAR0 = 10;
+  const TEST_GRADE = 0; // %: the FTP test and a climb's warm-up are on the flat, where the gears run from about 90 to 450 W at 90 rpm
+  // The app's own gears (28 Dec). While an app sets the slope, the bike's gears don't change the resistance, so the app does it.
+  // Set from the bike this was tested on: at 90 rpm, 0% took just under 100 W and 5.2% took 280 W, so about 95 W plus 36 W for each 1%.
+  // Gear 10 on the flat is 180 W at 90 rpm, and every gear is 8% more watts than the one below, on the flat and on hills.
+  const GEARS = 22, GEAR0 = 10, GEAR_EASY = 5, BIKE_W0 = 95, BIKE_W1 = 36, FLAT_W = 180;
   function gearG(g, n) {
-    const r = Math.pow(1.08, n - GEAR0), up = Math.max(0, g);
-    // on the flat it's mostly air you push against, so gears need more than the hill's share to be felt
-    const x = r * (up + 0.4) - 0.4 + 2 * Math.max(0, 1 - up / 8) * (r * r - 1);
+    // hills fade the flat's extra out, so gear 10 on 8% or more is the real gradient
+    const up = Math.max(0, g), w = (up + (FLAT_W - BIKE_W0) / BIKE_W1 * Math.max(0, 1 - up / 8)) * BIKE_W1 + BIKE_W0;
+    const x = (w * Math.pow(1.08, n - GEAR0) - BIKE_W0) / BIKE_W1;
     return Math.round(Math.min(25, Math.max(0, x)) * 10) / 10;
   }
   // The gear after a press. Never a gear that feels the same: up skips to the next one that bites, down to the next that's lighter
@@ -3789,10 +3812,10 @@ window.BikeLink = (function () {
     const ph = B.phases[B.i], g = ph && bGeared(ph) && BS.can.grade;
     if (g || !BS.can.watts) { if (BS.can.grade) bSet("grade", 0, now); } else bSet("watts", bEasyW(), now);
   }
-  // Ride over: flat road, in the middle gear. The home card picks up from there
+  // Ride over: flat road, in the easiest gear. The home card picks up from there
   function bRelease() {
     if (BS.status !== "on") return;
-    if (BS.can.grade) { bcMode = "grade"; bcVal = 0; bcGear = GEAR0; LINK.set("grade", 0); }
+    if (BS.can.grade) { bcMode = "grade"; bcVal = 0; bcGear = 1; LINK.set("grade", 0); }
     else if (BS.can.watts) { bcMode = "watts"; bcVal = bEasyW(); LINK.set("watts", bcVal); }
   }
   // How much of the target to use, 0.35 to 1. In target watts the bike pushes harder the slower you pedal, so when your
@@ -3899,7 +3922,7 @@ window.BikeLink = (function () {
     : ph.ramp ? "from " + ph.lo + (ph.hi > ph.lo ? " up to " : " down to ") + ph.hi + " watts" : ph.lo === ph.hi ? ph.lo + " watts" : "between " + ph.lo + " and " + ph.hi + " watts");
   function bFreeStart(ph) {
     const len = ph.dur < Infinity ? bSpoken(ph.dur) : "", w = bFreeW(ph), auto = bOnBike();
-    if (ph.gear) return (ph.type === "cool" ? (B.topped || "") + "Warm-down. " : "Warm-up. ") + len + " on a gentle slope. " + (ph.type === "cool" ? "Drop to an easy gear and spin your legs out." : "Use your gears, and build " + bFreeW(ph) + ".");
+    if (ph.gear) return (ph.type === "cool" ? (B.topped || "") + "Warm-down. " : "Warm-up. ") + len + " on the flat. " + (ph.type === "cool" ? "Drop to an easy gear and spin your legs out." : "Use your gears, and build " + bFreeW(ph) + ".");
     if (ph.type === "warm") return "Warm-up. " + len + ", " + w + ". " + (auto ? "I'll set the bike. You just pedal." : "Set the watts on the bike yourself.");
     if (ph.type === "climb") { B.refG = B.climb.g[0]; B.buildAt = Date.now(); B.saidLen = 7000; return ph.label + ". " + sayDist(B.climb.len) + ", " + B.climb.up + " metres " + (B.climb.route ? "of climbing. " : "up. ") + (Math.abs(B.climb.g[0]) < 0.5 ? "Starts flat" : B.climb.g[0] < 0 ? "Starts downhill" : "Starts at " + sayG(B.climb.g[0])) + ". Your own gears. Off you go."; }
     if (ph.type === "cool") return (B.topped || "") + "Warm-down. " + len + ", " + w + ". Spin your legs out.";
@@ -5804,7 +5827,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "28 Dec 2026 · WattBike gears you choose, shown on screen";
+  const APP_VER = "28 Dec 2026 · WattBike gears retuned, and a check for the bike's buttons";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -6047,7 +6070,7 @@ window.BikeLink = (function () {
     watts: { name: "Target watts", word: "Target", unit: "W", step: 5 },
     level: { name: "Level", word: "Level", unit: "", step: 1 }
   };
-  let bcMode = "grade", bcVal = 0, bcGear = GEAR0, bcHelp = false, bcReady = false, bcInfo = false, bcAwake = false, bcPedalAt = 0, bcHold = null, bcHeld = false, bcStale = null, bcWattsAt = 0;
+  let bcMode = "grade", bcVal = 0, bcGear = GEAR_EASY, bcTest = null, bcHelp = false, bcReady = false, bcInfo = false, bcAwake = false, bcPedalAt = 0, bcHold = null, bcHeld = false, bcStale = null, bcWattsAt = 0;
   try { const d = JSON.parse(localStorage.getItem(BCKEY) || "null"); if (d && BMODES[d.mode]) bcMode = d.mode; } catch (e) {}
   const bcModes = () => ["grade", "watts", "level"].filter((m) => BS.can[m]);
   function bcLimits(m) {
@@ -6067,13 +6090,36 @@ window.BikeLink = (function () {
     if (!BMODES[m] || m === bcMode || !BS.can[m]) return;
     // into watts: start from what you're riding now (never above FTP), so it doesn't jump
     const now = bcFresh() ? BS.live.watts || 0 : 0;
-    bcMode = m; bcWattsAt = Date.now(); bcGear = GEAR0;
+    bcMode = m; bcWattsAt = Date.now(); bcGear = GEAR_EASY;
     try { localStorage.setItem(BCKEY, JSON.stringify({ mode: m })); } catch (e) {}
     bcSend(m === "watts" && now > 60 ? Math.min(r5(now), r5(BK.ftp)) : bcEasy(m));
     bcDraw();
   }
   const bcFresh = () => BS.status === "on" && BS.liveAt && Date.now() - BS.liveAt < 5000;
 
+  // Check the bike's buttons: 20 s of listening, then what was heard in plain words
+  function bcTestStart() {
+    clearInterval(bcTest && bcTest.t); LINK.listenIn(true);
+    const me = bcTest = { end: Date.now() + 20000, up: 0, down: 0, done: "", t: 0 };
+    me.t = setInterval(() => { if (bcTest !== me || BS.status !== "on") { clearInterval(me.t); LINK.listenIn(false); if (bcTest === me) bcTest = null; return; } if (Date.now() >= me.end) bcTestEnd(); else bcTestPaint(); }, 500);
+    bcDraw();
+  }
+  function bcTestEnd() {
+    const me = bcTest; clearInterval(me.t); LINK.listenIn(false);
+    me.done = me.up && me.down ? "Both buttons reach the app: " + me.up + " up, " + me.down + " down."
+      : me.up || me.down ? "Only the " + (me.up ? "harder" : "easier") + " button reached the app."
+      : !BS.shifters ? "The app couldn't open the bike's button messages. Disconnect, connect again and repeat this check."
+      : BS.heard && Object.keys(BS.heard.kinds).some((k) => k.indexOf("bike") === 0) ? "The bike is sending messages, but none that the app knows as a button."
+      : "The bike sent nothing when you pressed. Its shifters may have come unpaired or need a battery. Check them in Wattbike Hub.";
+    if (BS.heard) BS.heard.verdict = me.done;
+    bcDraw();
+  }
+  function bcTestPaint() { const e = $("bcTestN"), t = bcTest; if (e && t) e.textContent = "Heard: " + t.up + " up, " + t.down + " down · " + Math.max(0, Math.ceil((t.end - Date.now()) / 1000)) + " s left"; }
+  function bcTestHtml() {
+    if (!bcTest) return '<button type="button" class="link-btn bc-more" data-act="bc-test">Check the bike\'s buttons</button>';
+    if (!bcTest.done) return '<div class="bc-help" role="status"><p class="status">Press the harder button 3 times, then the easier button 3 times.</p><p id="bcTestN"></p></div>';
+    return '<div class="bc-help" role="status"><p class="status">' + esc(bcTest.done) + '</p><button type="button" class="btn small" data-act="bc-copy">Copy the result</button><button type="button" class="link-btn" data-act="bc-test">Check again</button></div>';
+  }
   function bcControls() {
     if (BS.status === "lost") return "";
     const ms = bcModes(), m = BMODES[bcMode];
@@ -6115,6 +6161,7 @@ window.BikeLink = (function () {
       h += '<div class="pace-row"><div class="pace-box"><span class="label">Watts</span><span class="pace-val" id="bcWatts">–</span></div>' +
         '<div class="pace-box"><span class="label">Cadence</span><span class="pace-val" id="bcCad">–</span></div></div><p class="status-note" id="bcExtra"></p>' + bcControls();
     }
+    if (st === "on") h += bcTestHtml();
     if (st === "on" || st === "lost") h += '<div class="bc-foot">' + (st === "on" && bcModes().length ? '<button type="button" class="link-btn" data-act="bc-easy">Easy now</button>' : "<span></span>") + '<button type="button" class="link-btn" data-act="bc-off">' + (st === "on" ? "Disconnect" : "Stop") + "</button></div>";
     if (BS.log.length) {
       h += '<button type="button" class="link-btn bc-more" data-act="bc-info" aria-expanded="' + bcInfo + '">' + (bcInfo ? "Hide bike details" : "Bike details") + "</button>";
@@ -6146,15 +6193,16 @@ window.BikeLink = (function () {
     if (what === "live") { if ((BS.live.cadence || 0) > 0 || (BS.live.watts || 0) > 0) bcPedalAt = Date.now(); bcPaint(); return; }
     // The bike's gear buttons: in Target watts they move the target, 5 W a press. In Gradient they change the app's gear
     if (what === "shift") {
+      if (bcTest && !bcTest.done) { if (BS.shift.dir > 0) bcTest.up += BS.shift.steps; else bcTest.down += BS.shift.steps; bcTestPaint(); }
       if (bcMode === "grade") { if (Date.now() - bcWattsAt > 1000) bcShift(BS.shift.dir, BS.shift.steps); }
       else if (bcMode === "watts" && BS.status === "on" && BS.can.watts && Date.now() - bcWattsAt > 1000) bcSend(bcVal + BS.shift.dir * BS.shift.steps * BMODES.watts.step);
       return;
     }
     if (what === "sent") { if (BS.sent.mode === bcMode && $("bikeCard") && $("bikeCard").querySelector(".bc-warn")) bcDraw(); return; }
     if (what === "on") {
-      bcHelp = false; bcPedalAt = Date.now(); bcGear = GEAR0;
+      bcHelp = false; bcPedalAt = Date.now(); bcGear = GEAR_EASY; bcTest = null;
       if (!BS.can[bcMode] && bcModes().length) bcMode = bcModes()[0];
-      if (BS.can[bcMode]) { bcVal = bcEasy(bcMode); if (BS.control) LINK.set(bcMode, bcVal); }
+      if (BS.can[bcMode]) { bcVal = bcEasy(bcMode); if (BS.control) LINK.set(bcMode, bcMode === "grade" ? gearG(bcVal, bcGear) : bcVal); }
       clearInterval(bcStale); bcStale = setInterval(bcTick, 1000); bcWake();
       say("Bike connected.", false);
       if (wbOpen()) render();
@@ -6193,13 +6241,14 @@ window.BikeLink = (function () {
     else if (act === "bc-mode") bcSwitch(b.getAttribute("data-m"));
     else if (act === "bc-minus" || act === "bc-plus") { if (!bcHeld) bcStep(act === "bc-plus" ? 1 : -1); bcHeld = false; }
     else if (act === "bc-gdown" || act === "bc-gup") bcShift(act === "bc-gup" ? 1 : -1, 1);
-    else if (act === "bc-easy") { bcGear = GEAR0; bcSend(bcEasy(bcMode)); }
+    else if (act === "bc-easy") { bcGear = 1; bcSend(bcEasy(bcMode)); }
+    else if (act === "bc-test") bcTestStart();
     else if (act === "bc-info") { bcInfo = !bcInfo; bcDraw(); }
     else if (act === "bc-copy") bcCopy(LINK.details(), b);
     else if (act === "bc-link") bcCopy(location.href.split("#")[0], b);
   }
   // Starting a plan ride (still "watch the bike's screen" until stage 2): let go of any watts target, so your gears work
-  function bcFree() { if (BS.status === "on" && bcMode === "watts" && BS.can.grade) { bcMode = "grade"; bcVal = 0; bcGear = GEAR0; LINK.set("grade", 0); } }
+  function bcFree() { if (BS.status === "on" && bcMode === "watts" && BS.can.grade) { bcMode = "grade"; bcVal = 0; bcGear = 1; LINK.set("grade", 0); } }
 
   // ----- Home (16 Dec): your plan and today first, then Continue with plan and Free workout -----
   // The next planned session(s) after today, for a rest day or once today is done: the first later day this week with
@@ -6407,7 +6456,7 @@ window.BikeLink = (function () {
     h += '<div class="panel"><div class="panel-row"><div><p class="status">Your FTP</p><p class="status-note">Every target is a share of this, your plan\'s bike sessions too.</p></div>' +
       '<div class="ftp-wrap"><input id="ftpIn" class="ftp-input" type="number" inputmode="numeric" min="100" max="600" step="5" value="' + BK.ftp + '" aria-label="FTP in watts"><span>W</span></div></div></div>';
     h += '<div class="panel"><div class="panel-row"><div><p class="status">Voice cues</p><p class="status-note">Through your headphones or the phone speaker.</p></div><button type="button" class="btn small" data-act="test-voice-wb">Test voice</button></div></div>';
-    h += '<p class="fine">' + (x.id === "ftp" ? "For the 20 minutes the bike goes to a gentle slope and you set the effort with the gears: the bike\'s buttons, or − and + on the screen. You\'re asked before your saved FTP changes. " : "The gear buttons and − / + move the target 5 W, for that block only" + (x.id === "3030" ? " (here, for the rest of the set)" : "") + ". ") +
+    h += '<p class="fine">' + (x.id === "ftp" ? "For the 20 minutes the bike goes to a flat road and you set the effort with the gears: the bike\'s buttons, or − and + on the screen. You\'re asked before your saved FTP changes. " : "The gear buttons and − / + move the target 5 W, for that block only" + (x.id === "3030" ? " (here, for the rest of the set)" : "") + ". ") +
       "Keep the page open with the screen on.</p>";
     h += '<div class="sticky-bar">' + (wakeWontWork() ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(WAKE_WARN.replace("the run", "the ride")) + "</p>" : "") +
       (on ? "" : '<p class="banner" role="status"><span class="dot warn"></span>Bike not connected. You can still start, and set the watts on the bike yourself.</p>') +
