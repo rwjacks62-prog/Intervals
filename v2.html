@@ -651,6 +651,7 @@ label.btn:active { transform: translateY(1px); }
 .wb-climb .c1 { fill: var(--fg-soft); opacity: 0.4; }
 .wb-climb .c2 { fill: var(--accent); }
 .wb-climb .c3 { fill: var(--fg); }
+.wb-climb .cut { fill: var(--bg); opacity: 0.78; }
 .wb-climb line { stroke: var(--fg); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .climbing .wb-climb .c1 { fill: var(--fg); opacity: 0.35; }
 .climbing .wb-climb .c2 { fill: var(--fg); opacity: 0.65; }
@@ -666,6 +667,18 @@ label.btn:active { transform: translateY(1px); }
 .panel-row > .ftp-wrap { flex: none; }
 .wb-yn { width: 8rem; flex: none; }
 .wb-det summary { padding: 0.75rem 0; font-weight: 700; cursor: pointer; }
+.rt-add { display: flex; gap: 0.6rem; }
+.rt-add .btn { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; }
+.rt-in { width: 100%; min-height: 3.2rem; padding: 0.5rem 0.8rem; border: 2px solid var(--fg); border-radius: 0.7rem; background: transparent; color: var(--fg); font: inherit; font-weight: 700; font-size: 1.1rem; }
+.rf-rows { list-style: none; display: flex; flex-direction: column; gap: 0.6rem; margin: 0; padding: 0; }
+.rf-rows li { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.rf-n { width: 1.4rem; font-weight: 700; color: var(--fg-soft); }
+.rf-f { display: flex; align-items: baseline; gap: 0.25rem; font-weight: 700; }
+.rf-rows .ftp-input { width: 4.6rem; font-size: 1.2rem; }
+.rf-rows .btn.small { min-width: 4.4rem; padding-left: 0.4rem; padding-right: 0.4rem; }
+.rt-sl { display: block; margin-top: 0.7rem; }
+.rt-sl span { display: flex; justify-content: space-between; }
+.rt-sl input { width: 100%; height: 2.6rem; accent-color: var(--accent); }
 .wb-just .section-title { margin-bottom: 0.25rem; }
 .wb-list .rr-main { flex: 1; gap: 0.3rem; }
 .wb-list .run-row { padding: 0.9rem 0; }
@@ -3852,7 +3865,7 @@ window.BikeLink = (function () {
   function bFreeStart(ph) {
     const len = bSpoken(ph.dur), w = bFreeW(ph), auto = bOnBike();
     if (ph.type === "warm") return "Warm-up. " + len + ", " + w + ". " + (auto ? "I'll set the bike. You just pedal." : "Set the watts on the bike yourself.");
-    if (ph.type === "climb") { B.refG = B.climb.g[0]; B.buildAt = Date.now(); B.saidLen = 7000; return ph.label + ". " + sayDist(B.climb.len) + ", " + B.climb.up + " metres up. Starts at " + sayG(B.climb.g[0]) + ". Your own gears. Off you go."; }
+    if (ph.type === "climb") { B.refG = B.climb.g[0]; B.buildAt = Date.now(); B.saidLen = 7000; return ph.label + ". " + sayDist(B.climb.len) + ", " + B.climb.up + " metres " + (B.climb.route ? "of climbing. " : "up. ") + (Math.abs(B.climb.g[0]) < 0.5 ? "Starts flat" : B.climb.g[0] < 0 ? "Starts downhill" : "Starts at " + sayG(B.climb.g[0])) + ". Your own gears. Off you go."; }
     if (ph.type === "cool") return (B.topped || "") + "Warm-down. " + len + ", " + w + ". Spin your legs out.";
     if (ph.type === "easy") return ph.label + ". " + len + " at " + w + ".";
     if (ph.type === "test") return "Twenty minute test. " + (BS.status === "on" && BS.can.grade ? "The bike's on your own gears now. " : "") + "Your FTP now would mean about " + r5(BK.ftp / 0.95) + " watts. Start steady, then hold all you can.";
@@ -3860,7 +3873,7 @@ window.BikeLink = (function () {
     if (ph.type === "rest") return (ph.label === "Between sets" ? "Set done. " : "Ease off. ") + len + " easy, " + w + ".";
     return ph.label + ". " + (auto ? "" : "Target ") + w + " for " + len + ".";
   }
-  const bNextName = (nx) => (nx.type === "work" ? nx.label.replace(" · ", ", ") : { rest: "Easy spin", cool: "Warm-down", test: "The test", climb: "The climb", easy: nx.label }[nx.type] || nx.label);
+  const bNextName = (nx) => (nx.type === "work" ? nx.label.replace(" · ", ", ") : { rest: "Easy spin", cool: "Warm-down", test: "The test", climb: B.climb && B.climb.route ? "The route" : "The climb", easy: nx.label }[nx.type] || nx.label);
   function bFreeCues(ph, el, nx, at) {
     const tell = (x) => bTell(x, true);
     if (ph.set) {
@@ -3969,13 +3982,15 @@ window.BikeLink = (function () {
     {"id": "sacalobra", "name": "Sa Calobra", "from": "Coll dels Reis, Mallorca", "len": 9411, "start": 55.8, "g": [6.0, 6.4, 5.0, 6.5, 6.7, 6.1, 6.9, 2.6, 4.8, 7.4, 9.6, 8.7, 7.0, 6.0, 4.8, 7.8, 8.0, 7.7, 7.9, 8.2, 7.2, 6.0, 6.2, 7.2, 8.0, 6.7, 5.1, 4.2, 5.5, 6.5, 7.3, 7.2, 7.3, 8.9, 8.2, 5.7, 6.1, 5.5, 7.7, 9.7, 9.0, 10.0, 9.2, 5.5, 5.8, 9.7, 9.1], "src": "https://veloviewer.com/segment/653262"},
     {"id": "alpedhuez", "name": "Alpe d'Huez", "from": "Bourg d'Oisans", "len": 13850, "start": 773.4, "g": [9.1, 10.8, 10.8, 10.0, 10.7, 10.9, 8.2, 10.3, 11.0, 9.3, 6.8, 7.6, 8.2, 7.8, 8.0, 7.6, 9.4, 9.4, 8.6, 8.1, 7.2, 7.5, 8.5, 8.2, 9.8, 8.6, 10.0, 8.7, 9.2, 7.4, 9.0, 8.1, 6.4, 9.5, 6.6, 6.4, 8.6, 9.0, 7.6, 8.8, 9.0, 8.6, 9.0, 9.1, 8.6, 8.2, 8.7, 9.2, 3.4, 5.1, 5.9, 5.2, 0.7, -1.0, 5.9], "src": "https://veloviewer.com/segment/4286076", "note": "Starts at the foot of the hill, after the flat half kilometre out of town."}
   ];
-  CLIMBS.forEach((c) => {
-    c.step = c.len / c.g.length; c.ele = [c.start];
-    c.g.forEach((g, i) => c.ele.push(c.ele[i] + g * c.step / 100));
-    c.up = Math.round(c.g.reduce((a, g) => a + Math.max(0, g) * c.step / 100, 0));
+  // Adds what the ride needs: where each section starts (at), the heights, and the totals. lens: section lengths, if uneven
+  function prepRide(c) {
+    c.at = [0]; c.ele = [c.start];
+    c.g.forEach((g, i) => { const m = c.lens ? c.lens[i] : c.len / c.g.length; c.at.push(c.at[i] + m); c.ele.push(c.ele[i] + g * m / 100); });
+    c.up = Math.round(c.g.reduce((a, g, i) => a + Math.max(0, g) * (c.at[i + 1] - c.at[i]) / 100, 0));
     c.avg = (c.ele[c.g.length] - c.start) / c.len * 100; c.max = Math.max.apply(null, c.g);
-  });
-  const climbOf = (id) => CLIMBS.find((c) => c.id === id);
+    return c;
+  }
+  CLIMBS.forEach(prepRide);
   const BIKE_MAX = 25; // %: the Atom's published range is 0 to 25%. Dips in the road ride as flat on the bike, but still speed you up
   // Your weight and the bike's, for the road speed. Kept on this phone, and in the back-up with everything else
   const WTKEY = "sub41-rider-v1", RIDER = { kg: null, bike: 8 };
@@ -3987,13 +4002,17 @@ window.BikeLink = (function () {
     const th = Math.atan(grade / 100), F = kg * 9.81 * (Math.sin(th) + 0.004 * Math.cos(th)) + 0.255 * v * v;
     return Math.min(60 / 3.6, Math.max(0, v + (watts * 0.975 / Math.max(v, 1) - F) / kg * dt));
   }
-  const secAt = (c, d) => Math.min(c.g.length - 1, Math.max(0, Math.floor(d / c.step)));
-  const eleAt = (c, d) => { const i = secAt(c, d); return c.ele[i] + c.g[i] * (d - i * c.step) / 100; };
+  function secAt(c, d) {
+    let a = 0, b = c.g.length - 1;
+    while (a < b) { const m = (a + b + 1) >> 1; if (c.at[m] <= d) a = m; else b = m - 1; }
+    return a;
+  }
+  const eleAt = (c, d) => { const i = secAt(c, d); return c.ele[i] + c.g[i] * (d - c.at[i]) / 100; };
   // The gradient for the bike: each change is spread over 50 m, so the resistance doesn't jump
   function smoothG(c, d) {
-    const i = secAt(c, d), a = d - i * c.step, h = 25;
+    const i = secAt(c, d), a = d - c.at[i], z = c.at[i + 1] - d, h = 25;
     if (a < h && i > 0) return c.g[i - 1] + (c.g[i] - c.g[i - 1]) * (0.5 + a / h / 2);
-    if (c.step - a < h && i < c.g.length - 1) return c.g[i] + (c.g[i + 1] - c.g[i]) * (0.5 - (c.step - a) / h / 2);
+    if (z < h && i < c.g.length - 1) return c.g[i] + (c.g[i + 1] - c.g[i]) * (0.5 - z / h / 2);
     return c.g[i];
   }
   // Seconds to climb it at steady watts
@@ -4007,23 +4026,23 @@ window.BikeLink = (function () {
     const i = secAt(c, d), g0 = from == null ? c.g[i] : from;
     for (let j = i + 1; j < c.g.length; j++) {
       if (Math.abs(c.g[j] - g0) < by) continue;
-      return { i: j, at: j * c.step, g: c.g[j], len: runFrom(c, j), up: c.g[j] > g0 };
+      return { i: j, at: c.at[j], g: c.g[j], len: runFrom(c, j), up: c.g[j] > g0 };
     }
     return null;
   }
-  const runFrom = (c, j) => { let k = j + 1; while (k < c.g.length && Math.abs(c.g[k] - c.g[j]) < 1.5) k++; return Math.min(c.len, k * c.step) - j * c.step; };
+  const runFrom = (c, j) => { let k = j + 1; while (k < c.g.length && Math.abs(c.g[k] - c.g[j]) < 1.5) k++; return c.at[k] - c.at[j]; };
   const climbBest = (id, not) => RS.history.reduce((a, r) => (r !== not && r.climb && r.climb.id === id && r.climb.done && (!a || r.climb.t < a) ? r.climb.t : a), 0);
   const sayDist = (m) => (m >= 950 ? (Math.round(m / 100) / 10).toString() + (Math.round(m / 100) === 10 ? " kilometre" : " kilometres") : Math.max(50, Math.round(m / 50) * 50) + " metres");
   const sayG = (g) => (g <= -0.5 ? "downhill" : g < 0.5 ? "flat" : Math.round(g) + " percent");
   const G1 = (g) => (Math.abs(g) < 0.05 ? "0" : g.toFixed(1).replace("-", "−"));
 
   function bClimbStart(id, warm) {
-    const c = climbOf(id); if (!c || B || !RIDER.kg || BS.status !== "on" || !BS.can.grade) return;
+    const c = rideOf(id); if (!c || B || !RIDER.kg || BS.status !== "on" || !BS.can.grade) return;
     const mk = (type, label, dur, p) => Object.assign({ type: type, label: label, dur: dur, p: p, ramp: !!p, zone: type, st: bZero() }, bLoHi({ p: p }));
     const phases = [];
     if (warm) phases.push(mk("warm", "Warm-up", 600, [0.5, 0.7]));
     phases.push(mk("climb", c.name, Infinity, null), mk("cool", "Warm-down", 300, [0.5, 0.4]));
-    bFreeBegin({ type: "climb", id: c.id, name: c.name }, c.name, phases, { climb: c, kg: RIDER.kg + RIDER.bike, d: 0, v: 0, ct: 0, refG: null, queue: [], best: climbBest(c.id) });
+    bFreeBegin({ type: c.route ? "route" : "climb", id: c.id, name: c.name }, c.name, phases, { climb: c, kg: RIDER.kg + RIDER.bike, d: 0, v: 0, ct: 0, refG: null, queue: [], best: climbBest(c.id) });
   }
   // Climb calls wait their turn, so no two talk over each other. One that has waited too long is dropped
   function cSay(text, life) { B.queue.push({ text: text, by: Date.now() + (life || 12) * 1000 }); }
@@ -4043,20 +4062,23 @@ window.BikeLink = (function () {
     const left = c.len - B.d, once = (k, on, fn) => { if (on && !B.fired[k]) { B.fired[k] = true; fn(); } };
     const g = c.g[secAt(c, B.d)];
     if (B.refG == null) B.refG = c.g[0];
-    [[0.25, "A quarter done."], [0.5, "Halfway up."], [0.75, "Three quarters done."]].forEach((q) => once("q" + q[0], B.d >= c.len * q[0], () => left > 500 && cSay(q[1] + " " + cAvg(ph) + ", in " + bSpoken(Math.round(B.ct)) + ".", 25)));
+    [[0.25, "A quarter done."], [0.5, c.route ? "Halfway." : "Halfway up."], [0.75, "Three quarters done."]].forEach((q) => once("q" + q[0], B.d >= c.len * q[0], () => left > 500 && cSay(q[1] + " " + cAvg(ph) + ", in " + bSpoken(Math.round(B.ct)) + ".", 25)));
     once("last", left <= 500, () => cSay("Last 500 metres. " + (B.best && B.ct < B.best ? "You're on for a best. " : "") + "Give it what's left.", 25));
     // Steeper ahead: 100 m of warning, when it's 2% or more above what you were last told
-    const n = nextChange(c, B.d, 2, B.refG);
-    if (n && n.up && n.g > g + 0.7 && n.g >= 3 && n.at - B.d <= 100 && left > 520) once("s" + n.i, true, () => { cSay(sayG(n.g) + " in " + sayDist(n.at - B.d) + ", for " + sayDist(n.len) + ".", 15); B.refG = n.g; B.warnAt = n.at; });
+    // On a route, short lumps and quick repeats are left out, and what you were last told fades as the road eases
+    if (c.route && g < B.refG) B.refG = Math.max(g, B.refG - 0.015 * dt);
+    const n = nextChange(c, B.d, 2, B.refG), quiet = c.route && t - (B.gradeAt || 0) < 45000;
+    if (n && n.up && n.g > g + 0.7 && n.g >= 3 && (!c.route || n.g >= g + 4 || (n.len >= 200 && !quiet)) && n.at - B.d <= 100 && left > 520) once("s" + n.i, true, () => { cSay(sayG(n.g) + " in " + sayDist(n.at - B.d) + ", for " + sayDist(n.len) + ".", 15); B.refG = n.g; B.warnAt = n.at; B.gradeAt = t; });
     // Eased off: 2.5% or more below, and staying there for at least 150 m
-    else if (B.refG - g >= 2.5 && !(B.warnAt > B.d)) {
-      const i = secAt(c, B.d), len = runFrom(c, i) - (B.d - i * c.step);
-      B.refG = g; if (len >= 150 && left > 520) cSay("It eases now. " + (g < 0.5 ? (g <= -0.5 ? "Downhill" : "Flat") : sayG(g)) + " for " + sayDist(len) + ". Get your breath.", 10);
+    // (once it has settled: a road that tips over in stages is called at the bottom step)
+    else if (B.refG - g >= 2.5 && !(B.warnAt > B.d) && !(c.g[secAt(c, B.d) + 1] < g - 1)) {
+      const i = secAt(c, B.d), len = runFrom(c, i) - (B.d - c.at[i]);
+      B.refG = g; if (len >= (c.route ? 300 : 150) && !quiet && left > 520) { B.gradeAt = t; cSay((g <= -0.5 ? "Downhill for " + sayDist(len) + ". Keep the legs turning." : "It eases now. " + (g < 0.5 ? "Flat" : sayG(g)) + " for " + sayDist(len) + ". Get your breath."), 10); }
     } else if (g > 4 && t - B.saidAt > 200000 && !B.queue.length && left > 700) cSay(bPraise(), 5);
     cSpeak(t);
     if (B.d >= c.len) {
       const a = bAvgOf(ph.st), best = B.best;
-      B.topped = "Top! " + c.name + " in " + bSpoken(Math.round(B.ct)) + (a ? ", averaging " + a + " watts" : "") + ". " + (!best ? "" : B.ct < best ? "Your best yet. " : "");
+      B.topped = (c.route ? "Finished! " : "Top! ") + c.name + " in " + bSpoken(Math.round(B.ct)) + (a ? ", averaging " + a + " watts" : "") + ". " + (!best ? "" : B.ct < best ? "Your best yet. " : "");
       B.queue = [];
       beep(990, 0.4, 0.3);
       bFinishPhase(t, false);
@@ -4067,8 +4089,101 @@ window.BikeLink = (function () {
   function bClimbRec() {
     const c = B.climb, l = B.log.find((x) => x.type === "climb"); if (!l) return null;
     const ph = B.phases.find((p) => p.type === "climb"), done = B.d >= c.len;
-    let up = 0; c.g.forEach((g, i) => { const m = Math.min(c.step, Math.max(0, B.d - i * c.step)); up += Math.max(0, g) * m / 100; });
-    return { id: c.id, name: c.name, len: c.len, dist: Math.round(B.d), up: Math.round(up), t: Math.round(B.ct), avg: bAvgOf(ph.st), kg: B.kg, done: done, best: B.best || null };
+    let up = 0; c.g.forEach((g, i) => { const m = Math.min(c.at[i + 1] - c.at[i], Math.max(0, B.d - c.at[i])); up += Math.max(0, g) * m / 100; });
+    return { id: c.id, name: c.name + (c.part ? ", " + c.part : ""), route: !!c.route || undefined, len: Math.round(c.len), dist: Math.round(B.d), up: Math.round(up), t: Math.round(B.ct), avg: bAvgOf(ph.st), kg: B.kg, done: done, best: B.best || null };
+  }
+
+  // =====================================================================
+  // My routes (28 Dec, stage 3): GPX files and typed-in routes, ridden on the same screen as the climbs. They stay on this
+  // phone (RTEKEY, so they're in the back-up). A GPX file is boiled down to even sections with a gradient each, a few
+  // kilobytes however long it is; the file itself and where it goes are never kept.
+  // =====================================================================
+  const RTEKEY = "sub41-bike-routes-v1";
+  const goodRoute = (r) => !!(r && typeof r.id === "string" && typeof r.name === "string" && (r.kind === "typed" ? Array.isArray(r.rows) && r.rows.length && r.rows.every((x) => Array.isArray(x) && x[0] > 0 && isFinite(x[1])) : r.len > 0 && Array.isArray(r.g) && r.g.length && r.g.every((g) => isFinite(g))));
+  let ROUTES = [];
+  try { const d = JSON.parse(localStorage.getItem(RTEKEY) || "null"); if (d && Array.isArray(d.items)) ROUTES = d.items.filter(goodRoute); } catch (e) {}
+  // True if it was saved. When the phone's storage is full, the list goes back to how it was
+  function saveRoutes(next) {
+    const was = ROUTES; ROUTES = next;
+    try { localStorage.setItem(RTEKEY, JSON.stringify({ v: 1, items: ROUTES })); return true; } catch (e) { ROUTES = was; return false; }
+  }
+  const routeOf = (id) => ROUTES.find((r) => r.id === id);
+  // A saved route as the ride engine wants it. Editing a typed route's sections (rev) starts its best time afresh
+  function routeRide(r) {
+    const typed = r.kind === "typed";
+    return prepRide({ id: r.id + (r.rev ? "#" + r.rev : ""), name: r.name, route: true, from: typed ? "Typed in" : "GPX", start: r.start || 0,
+      len: typed ? r.rows.reduce((a, x) => a + x[0], 0) : r.len, g: typed ? r.rows.map((x) => x[1]) : r.g, lens: typed ? r.rows.map((x) => x[0]) : null });
+  }
+  // Just part of a route, from a to b metres. It keeps its own best time
+  function partOf(c, a, b) {
+    if (a <= 0 && b >= c.len) return c;
+    const g = [], lens = [];
+    c.g.forEach((x, i) => { const m = Math.min(b, c.at[i + 1]) - Math.max(a, c.at[i]); if (m > 0) { g.push(x); lens.push(m); } });
+    // A sliver left at either end joins the section next to it
+    if (g.length > 1 && lens[0] < 45) { lens[1] += lens[0]; lens.shift(); g.shift(); }
+    if (g.length > 1 && lens[lens.length - 1] < 45) { lens[lens.length - 2] += lens.pop(); g.pop(); }
+    return prepRide({ id: c.id + "@" + Math.round(a) + "-" + Math.round(b), name: c.name, route: true, part: (a / 1000).toFixed(1) + "–" + (b / 1000).toFixed(1) + " km", from: c.from, start: eleAt(c, a), len: b - a, g: g, lens: lens });
+  }
+  // What's being ridden: a climb, or a route with the part you've picked
+  function rideOf(id) {
+    const c = CLIMBS.find((x) => x.id === id); if (c) return c;
+    const r = routeOf(id); if (!r) return null;
+    const full = routeRide(r), p = r.part;
+    return p && p[1] <= full.len + 1 && p[1] - p[0] >= 200 ? partOf(full, p[0], p[1]) : full;
+  }
+
+  // ----- Reading a GPX file -----
+  const metres = (a, b) => { const k = Math.PI / 180, x = Math.sin((b[0] - a[0]) * k / 2), y = Math.sin((b[1] - a[1]) * k / 2); return 12742000 * Math.asin(Math.min(1, Math.sqrt(x * x + Math.cos(a[0] * k) * Math.cos(b[0] * k) * y * y))); };
+  const avgOver = (v, n) => { const out = new Array(v.length), sum = [0]; v.forEach((x, i) => sum.push(sum[i] + x)); for (let i = 0; i < v.length; i++) { const k = Math.min(n, i, v.length - 1 - i); out[i] = (sum[i + k + 1] - sum[i - k]) / (2 * k + 1); } return out; };
+  // Returns { name, len, start, g, capped } or { err }
+  function readGpx(text, file) {
+    const bad = { err: "That isn't a GPX file the app can read. In Strava, Komoot or Garmin, choose Export GPX, save it to Files and try again." };
+    if (!/<gpx[\s>]/i.test(text)) return bad;
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) return { err: "That GPX file is damaged, so it can't be read. Export it again and retry." };
+    const all = (n, t) => Array.from(n.getElementsByTagNameNS("*", t));
+    let segs = all(doc, "trkseg").map((s) => all(s, "trkpt")).filter((s) => s.length > 1);
+    if (!segs.length) segs = all(doc, "rte").map((s) => all(s, "rtept")).filter((s) => s.length > 1);
+    if (!segs.length) return { err: "There's no route in that file, only places or nothing at all." };
+    const pts = []; let n = 0, withEle = 0;
+    segs.forEach((s, k) => s.forEach((p, i) => {
+      const la = parseFloat(p.getAttribute("lat")), lo = parseFloat(p.getAttribute("lon")), e = all(p, "ele").filter((x) => x.parentNode === p)[0], z = e ? parseFloat(e.textContent) : NaN;
+      if (!isFinite(la) || !isFinite(lo)) return;
+      n++; if (isFinite(z)) withEle++;
+      pts.push([la, lo, z, k > 0 && i === 0]);
+    }));
+    const zs = pts.map((p) => p[2]).filter((z) => isFinite(z));
+    if (n < 2) return bad;
+    if (withEle < n * 0.9 || zs.every((z) => z === zs[0])) return { err: "That file has no height data" + (withEle && withEle < n * 0.9 ? " for much of the route" : "") + ", so the app can't work out the hills. It hasn't been imported. Export it from an app that includes elevation (Strava and Komoot routes do)." };
+    // Distance along the road. Standing still is skipped, and a gap between two recordings isn't counted as road
+    const d = [0], z = []; let last = null, off = 0;
+    pts.forEach((p) => {
+      if (!isFinite(p[2])) return;
+      if (!last) { z.push(p[2]); last = p; return; }
+      const m = metres(last, p);
+      if (p[3] && m > 200) { off += z[z.length - 1] - (p[2] + off); last = p; return; }
+      if (m < 5) return;
+      d.push(d[d.length - 1] + m); z.push(p[2] + off); last = p;
+    });
+    const len = d[d.length - 1];
+    if (len < 300) return { err: "That route is under 300 metres, too short to ride." };
+    if (len > 400000) return { err: "That route is over 400 km. Split it up and import the part you want." };
+    // Heights every 10 m; the middle value of 90 m knocks out spikes, then two running averages smooth the rest
+    const N = Math.max(30, Math.round(len / 10)), stp = len / N, h = [];
+    for (let i = 0, j = 0; i <= N; i++) { const x = i * stp; while (j < d.length - 2 && d[j + 1] < x) j++; const w = d[j + 1] - d[j]; h.push(z[j] + (z[j + 1] - z[j]) * Math.min(1, Math.max(0, w ? (x - d[j]) / w : 0))); }
+    const med = h.map((v, i) => { const k = Math.min(4, i, h.length - 1 - i); return h.slice(i - k, i + k + 1).sort((a, b) => a - b)[k]; });
+    const sm = avgOver(avgOver(med, 5), 5);
+    // Even sections of about 100 m, longer on a very long route so it stays small
+    const want = Math.max(100, len / 800), count = Math.max(2, Math.round(len / want)), g = []; let capped = 0;
+    for (let i = 0; i < count; i++) {
+      const at = (x) => { const q = x / stp, a = Math.min(N - 1, Math.floor(q)); return sm[a] + (sm[a + 1] - sm[a]) * (q - a); };
+      let v = (at((i + 1) * len / count) - at(i * len / count)) / (len / count) * 100;
+      if (Math.abs(v) > BIKE_MAX) { capped++; v = v > 0 ? BIKE_MAX : -BIKE_MAX; }
+      g.push(Math.round(v * 10) / 10);
+    }
+    const nameEl = all(doc, "trk").concat(all(doc, "rte"), all(doc, "metadata")).map((t) => Array.from(t.children).find((x) => x.localName === "name")).find((x) => x && x.textContent.trim());
+    const name = (nameEl ? nameEl.textContent : String(file || "").replace(/\.[^.]*$/, "").replace(/[_-]+/g, " ")).replace(/\s+/g, " ").trim().slice(0, 60) || "My route";
+    return { name: name, len: Math.round(len), start: Math.round(sm[0]), g: g, capped: capped };
   }
 
   // ----- WattBike screens -----
@@ -5261,6 +5376,8 @@ window.BikeLink = (function () {
       case "wbHub": return renderWbHub();
       case "wbWork": return renderWbWork();
       case "wbClimb": return renderWbClimb();
+      case "wbDraft": return renderWbDraft();
+      case "wbForm": return renderWbForm();
       case "runSetup": return renderRunSetup();
       case "freeSetup": return ui.free ? renderFree() : (ui.view = "home", renderHome());
       case "run": return R ? renderRun() : (ui.view = "home", renderHome());
@@ -5302,7 +5419,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "28 Dec 2026 · Real climbs on the WattBike (stage 2 of 3)";
+  const APP_VER = "28 Dec 2026 · My routes on the WattBike (stage 3 of 3)";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -5829,7 +5946,7 @@ window.BikeLink = (function () {
     if (CC) h += circUnfinishedHtml();
     h += '<div class="go-list"><button type="button" class="go-btn" data-act="go-free"><span class="go-word">Free run</span><span class="go-sub">Pick the type (easy, tempo, threshold, intervals or race) and the distance. The app works out the pacing.</span></button>' +
       '<button type="button" class="go-btn" data-act="go-circ"><span class="go-word">Free weights</span><span class="go-sub">A 30-min circuit: whole body or the areas you pick. 40 s work, 20 s rest.</span></button>' +
-      '<button type="button" class="go-btn" data-act="wb-hub"><span class="go-word">WattBike</span><span class="go-sub">Workouts and real climbs, where the app sets the bike and coaches you.</span></button></div>';
+      '<button type="button" class="go-btn" data-act="wb-hub"><span class="go-word">WattBike</span><span class="go-sub">Workouts, real climbs and your own routes. The app sets the bike and coaches you.</span></button></div>';
     h += "</section>";
     app.innerHTML = h;
   }
@@ -5881,7 +5998,7 @@ window.BikeLink = (function () {
       h += '<ul class="run-list wb-list">' + bLib.map((x) => '<li><button type="button" class="run-row" data-act="wb-open" data-id="' + x.id + '"><span class="rr-main"><span class="rr-title">' + esc(x.name) + '</span><span class="rr-sub">' + esc(x.sub) + "</span>" + wbChart(x, false) + '</span><span class="rr-pace">' + Math.round(x.total / 60) + " min ›</span></button></li>").join("") + "</ul>" +
         '<div class="wb-just"><h2 class="section-title">Just ride</h2><p class="soft">No workout: connect, then set the bike yourself with − and +.</p></div>' + bikeCardHtml();
     } else if (wbState.tab === "climbs") h += wbClimbsHtml();
-    else h += '<div class="panel"><p class="status">Coming next</p><p class="status-note">Bring in a GPX file or type in your own route, then ride it.</p></div>';
+    else h += wbRoutesHtml();
     app.innerHTML = h + "</section>";
     bcPaint(); wbPaint();
   }
@@ -5907,41 +6024,152 @@ window.BikeLink = (function () {
 
   // ----- Real climbs: the list, a climb's start page, and its part of the ride and finish screens (28 Dec) -----
   // The road from the side. Colour shows steepness: pale up to 6%, blue to 10%, dark above. pos: how far up you are
-  function climbSvg(c, H, pos) {
-    const W = 340, lo = Math.min.apply(null, c.ele), hi = Math.max.apply(null, c.ele), y = (e) => H - 4 - (e - lo) / (hi - lo) * (H - 14), x = (d) => d / c.len * W;
+  function climbSvg(c, H, pos, cut) {
+    const W = 340, lo = Math.min.apply(null, c.ele), hi = Math.max(Math.max.apply(null, c.ele), lo + 25, lo + c.len * 0.004), gap = c.g.length > 110 ? 0 : 0.6, y = (e) => H - 4 - (e - lo) / (hi - lo) * (H - 14), x = (d) => d / c.len * W;
     let s = "";
-    c.g.forEach((g, i) => { s += '<path class="' + (g >= 10 ? "c3" : g >= 6 ? "c2" : "c1") + '" d="M' + x(i * c.step).toFixed(1) + " " + H + "V" + y(c.ele[i]).toFixed(1) + "L" + (x((i + 1) * c.step) - 0.6).toFixed(1) + " " + y(c.ele[i + 1]).toFixed(1) + "V" + H + 'Z"/>'; });
+    c.g.forEach((g, i) => { s += '<path class="' + (g >= 10 ? "c3" : g >= 6 ? "c2" : "c1") + '" d="M' + x(c.at[i]).toFixed(1) + " " + H + "V" + y(c.ele[i]).toFixed(1) + "L" + (x(c.at[i + 1]) - gap).toFixed(1) + " " + y(c.ele[i + 1]).toFixed(1) + "V" + H + 'Z"/>'; });
     if (pos != null) s += '<rect id="cGone" class="gone" x="0" y="0" width="0" height="' + H + '"/><line id="cPos" x1="0" x2="0" y1="0" y2="' + H + '"/>';
+    if (cut) s += '<rect id="cutL" class="cut" x="0" y="0" width="' + x(cut[0]) + '" height="' + H + '"/><rect id="cutR" class="cut" x="' + x(cut[1]) + '" y="0" width="' + (W - x(cut[1])) + '" height="' + H + '"/>';
     return '<svg class="wb-climb" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" style="height:' + H / 16 + 'rem" aria-hidden="true">' + s + "</svg>";
   }
-  const climbFacts = (c) => fmtDist(c.len) + " · " + c.up + " m up · " + c.avg.toFixed(1) + "%";
+  const climbFacts = (c) => fmtDist(c.len) + " · " + c.up + " m up" + (c.route ? "" : " · " + c.avg.toFixed(1) + "%");
   function wbClimbsHtml() {
     return '<ul class="run-list wb-list">' + CLIMBS.map((c) => { const b = climbBest(c.id); return '<li><button type="button" class="run-row" data-act="cl-open" data-id="' + c.id + '"><span class="rr-main"><span class="rr-title">' + esc(c.name) + '</span><span class="rr-sub">' + esc(c.from + " · " + climbFacts(c)) + "</span>" + climbSvg(c, 44) + '</span><span class="rr-pace">' + (b ? fmtClock(b * 1000) + " " : "") + "›</span></button></li>"; }).join("") + '</ul><p class="fine">Always the real gradient, on your own gears. The time shown is your best.</p>';
   }
   function climbRows(c) {
     // Neighbouring sections within 1.5% of each other are listed as one
     const rows = []; let i = 0;
-    while (i < c.g.length) { const a = i, base = c.g[i]; let sum = 0; while (i < c.g.length && Math.abs(c.g[i] - base) < 1.5) { sum += c.g[i]; i++; } rows.push([a * c.step, i * c.step, sum / (i - a), Math.max.apply(null, c.g.slice(a, i))]); }
+    while (i < c.g.length) { const a = i, base = c.g[i]; let sum = 0; while (i < c.g.length && Math.abs(c.g[i] - base) < 1.5) { sum += c.g[i] * (c.at[i + 1] - c.at[i]); i++; } rows.push([c.at[a], c.at[i], sum / (c.at[i] - c.at[a]), Math.max.apply(null, c.g.slice(a, i))]); }
     return '<details class="wb-det"><summary>Every section</summary><table class="wb-table"><thead><tr><th scope="col">From</th><th scope="col">Length</th><th scope="col">Average</th></tr></thead><tbody>' +
       rows.map((r) => '<tr><th scope="row">' + (r[0] / 1000).toFixed(1) + " km</th><td>" + Math.round(r[1] - r[0]) + " m</td><td>" + G1(r[2]) + "%</td></tr>").join("") + "</tbody></table></details>";
   }
-  function renderWbClimb() {
-    const c = climbOf(wbState.climb); if (!c) { ui.view = "wbHub"; return renderWbHub(); }
+  // ----- My routes: the list, adding one, and a route's own controls (28 Dec) -----
+  // wbState.draft: a GPX that's been read but not saved. wbState.form: a typed route being written ({ id, name, rows: [[metres, % as typed, down]] })
+  const estMins = {}; // working out a long route takes a moment, so each answer is kept
+  function rideMins(c) {
+    if (!RIDER.kg) return 0;
+    const W = r5(BK.ftp * 0.8), kg = RIDER.kg + RIDER.bike, k = [c.id, Math.round(c.len), c.up, W, kg].join("|");
+    if (!estMins[k]) estMins[k] = Math.max(1, Math.round(climbSecs(c, W, kg) / 60));
+    return estMins[k];
+  }
+  const minsText = (m) => (m >= 60 ? Math.floor(m / 60) + " h " + (m % 60 ? m % 60 + " min" : "") : m + " min").trim();
+  const estLine = (c) => (RIDER.kg ? "About " + minsText(rideMins(c)) + " at " + r5(BK.ftp * 0.8) + " W (80% of your FTP)." : "Add your weight for an estimated time.");
+  function wbRoutesHtml() {
+    let h = wbState.msg ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(wbState.msg) + "</p>" : "";
+    h += '<div class="rt-add"><input type="file" id="gpxFile" class="sr-only" tabindex="-1"><label class="btn primary" for="gpxFile">Import a GPX file</label><button type="button" class="btn" data-act="rt-new">Type one in</button></div>';
+    if (!ROUTES.length) return h + '<div class="panel"><p class="status">No routes yet</p><p class="status-note">Export a route or ride as GPX from Strava, Komoot or Garmin, save it to Files, then import it here. Or type in the sections yourself.</p></div>';
+    return h + '<ul class="run-list wb-list">' + ROUTES.slice().reverse().map((r) => { const c = routeRide(r), b = climbBest(c.id); return '<li><button type="button" class="run-row" data-act="cl-open" data-id="' + esc(r.id) + '"><span class="rr-main"><span class="rr-title">' + esc(r.name) + '</span><span class="rr-sub">' + esc(fmtDist(c.len) + " · " + c.up + " m up") + "</span>" + climbSvg(c, 44) + '</span><span class="rr-pace">' + (b ? fmtClock(b * 1000) + " " : "") + "›</span></button></li>"; }).join("") + '</ul><p class="fine">Routes stay on this phone, and go in your back-up.</p>';
+  }
+  const weightHtml = () => { const kg = RIDER.kg ? RIDER.kg + RIDER.bike : 0;
+    return '<div class="panel"><div class="panel-row"><div><p class="status">Your weight</p><p class="status-note">' + (kg ? "Used for your road speed." : "Needed to work out your road speed.") + ' Stays on this phone.</p></div><div class="ftp-wrap"><input id="kgIn" class="ftp-input" type="number" inputmode="decimal" min="35" max="200" step="0.5" value="' + (RIDER.kg || "") + '" aria-label="Your weight in kilograms"><span>kg</span></div></div>' +
+      '<div class="panel-row"><p class="status">Bike\'s weight</p><div class="ftp-wrap"><input id="bikeKgIn" class="ftp-input" type="number" inputmode="decimal" min="4" max="30" step="0.5" value="' + RIDER.bike + '" aria-label="Bike weight in kilograms"><span>kg</span></div></div></div>'; };
+  function routePick(f) {
+    if (!f) return;
+    const fail = (t) => { wbState.msg = t; if (ui.view === "wbHub") render(); };
+    wbState.msg = "";
+    if (/\.(fit|tcx|kml|zip|gz)$/i.test(f.name || "")) return fail("That's a " + f.name.split(".").pop().toUpperCase() + " file. The app needs GPX, so export it again as GPX.");
+    if (f.size > 40e6) return fail("That file is too big (over 40 MB). Export just the route you want.");
+    const rd = new FileReader();
+    rd.onerror = () => fail("The phone couldn't open that file. Try again.");
+    rd.onload = () => {
+      let x; try { x = readGpx(String(rd.result || ""), f.name); } catch (e) { x = { err: "That GPX file couldn't be read. Export it again and retry." }; }
+      if (x.err) return fail(x.err);
+      wbState.draft = Object.assign(x, { id: "rt" + Date.now().toString(36), kind: "gpx" });
+      ui.view = "wbDraft"; render();
+    };
+    rd.readAsText(f);
+  }
+  function renderWbDraft() {
+    const r = wbState.draft; if (!r) { ui.view = "wbHub"; return renderWbHub(); }
     document.body.setAttribute("data-phase", "idle");
-    const ready = BS.status === "on" && BS.can.grade, kg = RIDER.kg ? RIDER.kg + RIDER.bike : 0, W = r5(BK.ftp * 0.8), b = climbBest(c.id);
-    let h = '<section class="view scroll" aria-labelledby="wbTitle"><button type="button" class="link-btn back" data-act="wb-hub">‹ Real climbs</button>';
-    h += '<header><p class="label">Real climb · ' + esc(c.from) + '</p><h1 class="title" id="wbTitle">' + esc(c.name) + '</h1><p class="lede">' + esc(climbFacts(c) + " average, " + Math.round(c.max) + "% at its steepest.") + (b ? " Your best: " + fmtClock(b * 1000) + "." : "") + "</p></header>";
-    const weight = '<div class="panel"><div class="panel-row"><div><p class="status">Your weight</p><p class="status-note">' + (kg ? "Used for your road speed." : "Needed to work out your road speed.") + ' Stays on this phone.</p></div><div class="ftp-wrap"><input id="kgIn" class="ftp-input" type="number" inputmode="decimal" min="35" max="200" step="0.5" value="' + (RIDER.kg || "") + '" aria-label="Your weight in kilograms"><span>kg</span></div></div>' +
-      '<div class="panel-row"><p class="status">Bike\'s weight</p><div class="ftp-wrap"><input id="bikeKgIn" class="ftp-input" type="number" inputmode="decimal" min="4" max="30" step="0.5" value="' + RIDER.bike + '" aria-label="Bike weight in kilograms"><span>kg</span></div></div></div>';
-    h += wbLinkHtml() + (kg ? "" : weight) + climbSvg(c, 120);
+    const c = routeRide(r);
+    app.innerHTML = '<section class="view scroll" aria-labelledby="wbTitle"><button type="button" class="link-btn back" data-act="rt-drop">‹ My routes</button><header><p class="label">New route · check it first</p><h1 class="title" id="wbTitle">' + esc(r.name) + '</h1><p class="lede">' + esc(climbFacts(c) + ", " + Math.round(c.max) + "% at its steepest.") + "</p></header>" +
+      climbSvg(c, 120) + '<p class="total">' + estLine(c) + "</p>" + (RIDER.kg ? "" : weightHtml()) +
+      '<div class="field"><label class="label" for="rtName">Name</label><input id="rtName" class="rt-in" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" value="' + esc(r.name) + '"></div>' +
+      (r.capped ? '<p class="fine">' + r.capped + (r.capped === 1 ? " section was" : " sections were") + " steeper than the bike's 25% limit, so " + (r.capped === 1 ? "it's" : "they're") + " capped there. That can be bad height data in the file.</p>" : "") +
+      '<p class="fine">Heights are smoothed so GPS wobble doesn\'t make false steep bits. The total climb can differ a little from Strava\'s. Only the sections are saved, not the file or the map.</p>' +
+      '<div class="sticky-bar">' + (wbState.msg ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(wbState.msg) + "</p>" : "") + '<button type="button" class="btn primary wide" data-act="rt-save">Save route</button><button type="button" class="link-btn" data-act="rt-drop" style="width:100%">Don\'t save</button></div></section>';
+  }
+  const noRoom = "The phone's storage is full, so the route wasn't saved. Delete an old route or free some space, then try again.";
+  function draftSave() {
+    const r = wbState.draft; if (!r) return;
+    const n = $("rtName"); if (n && n.value.trim()) r.name = n.value.trim().slice(0, 60);
+    const o = { id: r.id, name: r.name, kind: "gpx", len: r.len, start: r.start, g: r.g };
+    if (!saveRoutes(ROUTES.concat([o]))) { wbState.msg = noRoom; return render(); }
+    wbState.draft = null; wbState.msg = ""; wbState.climb = o.id; ui.view = "wbClimb"; render();
+  }
+  // ----- Typing one in -----
+  const formRide = (F) => { const rows = F.rows.map(formRow).filter(Boolean); return rows.length ? routeRide({ id: "form", name: "", kind: "typed", rows: rows }) : null; };
+  const num = (v) => { const s = String(v).trim().replace(",", "."); return s === "" ? NaN : +s; };
+  function formRow(x) { const m = num(x[0]), g = num(x[1]); return m >= 50 && m <= 50000 && g >= 0 && g <= BIKE_MAX ? [Math.round(m), Math.round(g * 10) / 10 * (x[2] ? -1 : 1) || 0] : null; }
+  const formSum = (F) => { const c = formRide(F); return c ? climbSvg(c, 80) + '<p class="total">' + esc(fmtDist(c.len) + " · " + c.up + " m up. " + estLine(c)) + "</p>" : '<p class="soft">Fill in a section to see the profile.</p>'; };
+  function renderWbForm() {
+    const F = wbState.form; if (!F) { ui.view = "wbHub"; return renderWbHub(); }
+    document.body.setAttribute("data-phase", "idle");
+    app.innerHTML = '<section class="view scroll" aria-labelledby="wbTitle"><button type="button" class="link-btn back" data-act="rt-form-drop">‹ ' + (F.id ? "Back" : "My routes") + '</button><header><p class="label">My routes</p><h1 class="title" id="wbTitle">' + (F.id ? "Edit route" : "New route") + "</h1></header>" +
+      '<div class="field"><label class="label" for="rfName">Name</label><input id="rfName" class="rt-in" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" value="' + esc(F.name) + '"></div><div id="rfSum">' + formSum(F) + "</div>" +
+      '<ol class="rf-rows">' + F.rows.map((x, i) => '<li><span class="rf-n">' + (i + 1) + '</span><span class="rf-f"><input class="ftp-input" type="text" inputmode="numeric" autocomplete="off" data-rf="0" data-i="' + i + '" value="' + esc(x[0]) + '" aria-label="Section ' + (i + 1) + ' length in metres"><span>m</span></span>' +
+        '<button type="button" class="btn small" data-act="rf-dir" data-i="' + i + '" aria-label="Section ' + (i + 1) + " goes " + (x[2] ? "down" : "up") + '">' + (x[2] ? "Down" : "Up") + '</button><span class="rf-f"><input class="ftp-input" type="text" inputmode="decimal" autocomplete="off" data-rf="1" data-i="' + i + '" value="' + esc(x[1]) + '" aria-label="Section ' + (i + 1) + ' gradient in percent"><span>%</span></span>' +
+        '<button type="button" class="link-btn" data-act="rf-del" data-i="' + i + '" aria-label="Remove section ' + (i + 1) + '"' + (F.rows.length < 2 ? " disabled" : "") + ">✕</button></li>").join("") + "</ol>" +
+      '<button type="button" class="btn" data-act="rf-add">Add a section</button><p class="fine">Each section is 50 m to 50 km long and 0–25%, the bike\'s limit. Tap Up to make it a downhill.</p>' +
+      '<div class="sticky-bar"><p class="log-err" id="rfErr" role="alert">' + esc(F.err || "") + '</p><button type="button" class="btn primary wide" data-act="rf-save">Save route</button></div></section>';
+  }
+  const keepScroll = () => { const v = app.querySelector(".view"), y = v ? v.scrollTop : 0; render(); const n = app.querySelector(".view"); if (n) n.scrollTop = y; };
+  function formSave() {
+    const F = wbState.form; if (!F) return;
+    const say1 = (t) => { F.err = t; const e = $("rfErr"); if (e) e.textContent = t; };
+    if (!F.name.trim()) return say1("Give the route a name.");
+    const badAt = F.rows.findIndex((x) => !formRow(x));
+    if (badAt >= 0) { const x = F.rows[badAt], m = num(x[0]); return say1("Section " + (badAt + 1) + ": " + (!(m >= 50 && m <= 50000) ? "the length needs to be 50 to 50,000 m." : "the gradient needs to be 0 to 25%.")); }
+    const rows = F.rows.map(formRow), total = rows.reduce((a, x) => a + x[0], 0);
+    if (total < 300) return say1("Make the whole route at least 300 m.");
+    const old = F.id && routeOf(F.id), id = old ? old.id : "rt" + Date.now().toString(36);
+    const o = { id: id, name: F.name.trim().slice(0, 60), kind: "typed", rows: rows };
+    if (old) { const same = JSON.stringify(old.rows) === JSON.stringify(rows); if (same) { if (old.rev) o.rev = old.rev; if (old.part) o.part = old.part; } else o.rev = (old.rev || 0) + 1; }
+    if (!saveRoutes(old ? ROUTES.map((r) => (r.id === id ? o : r)) : ROUTES.concat([o]))) return say1(noRoom);
+    wbState.form = null; wbState.climb = id; ui.view = "wbClimb"; render();
+  }
+  // ----- A route's own controls, on its start page -----
+  function partHtml(r) {
+    const c = routeRide(r); if (c.len < 1000) return "";
+    const p = r.part || [0, c.len], stp = c.len > 20000 ? 500 : 100, top = Math.ceil(c.len / stp) * stp;
+    const sl = (id, label, v) => '<label class="rt-sl"><span>' + label + ' <b id="' + id + 'T">' + (Math.min(v, c.len) / 1000).toFixed(1) + ' km</b></span><input type="range" id="' + id + '" min="0" max="' + top + '" step="' + stp + '" value="' + Math.min(top, v >= c.len - 1 ? top : v) + '"></label>';
+    return '<div class="panel"><p class="status">Part to ride</p>' + sl("rtA", "Start at", p[0]) + sl("rtB", "Finish at", p[1]) + '<p class="status-note" id="rtPart">' + (r.part ? "Riding part of it. This part has its own best time." : "Riding all of it.") + "</p></div>";
+  }
+  // The two sliders: while you drag, the profile shades what's left out; letting go saves it
+  function partDrag(id, done) {
+    const r = routeOf(wbState.climb); if (!r) return;
+    const c = routeRide(r), A = $("rtA"), Z = $("rtB"); let a = +A.value, b = Math.min(c.len, +Z.value);
+    const min = 500;
+    if (b - a < min) { if (id === "rtA") a = Math.max(0, b - min); else b = Math.min(c.len, a + min); if (b - a < min) a = b - min; }
+    $("rtAT").textContent = (a / 1000).toFixed(1) + " km"; $("rtBT").textContent = (b / 1000).toFixed(1) + " km";
+    const L = $("cutL"), R = $("cutR"); if (L && R) { L.setAttribute("width", a / c.len * 340); R.setAttribute("x", b / c.len * 340); R.setAttribute("width", 340 - b / c.len * 340); }
+    if (!done) return;
+    const all = a <= 0 && b >= c.len - 1, o = Object.assign({}, r); if (all) delete o.part; else o.part = [Math.round(a), Math.round(b)];
+    saveRoutes(ROUTES.map((x) => (x.id === r.id ? o : x))); keepScroll();
+  }
+  function manageHtml(r) {
+    if (wbState.del === r.id) return '<div class="confirm"><p class="q">Delete ' + esc(r.name) + '?</p><p class="soft">Rides you\'ve done on it stay in Activities.</p><button type="button" class="btn danger-fill" data-act="rt-del-go">Delete route</button><button type="button" class="link-btn" data-act="rt-del-no">Keep it</button></div>';
+    return '<div class="field"><label class="label" for="rtRename">Name</label><input id="rtRename" class="rt-in" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" value="' + esc(r.name) + '"></div><div class="rt-add">' +
+      (r.kind === "typed" ? '<button type="button" class="btn" data-act="rt-edit">Edit sections</button>' : "") + '<button type="button" class="btn" data-act="rt-del">Delete route</button></div>';
+  }
+
+  function renderWbClimb() {
+    const c = rideOf(wbState.climb), r = routeOf(wbState.climb), full = r ? routeRide(r) : c; if (!c) { ui.view = "wbHub"; return renderWbHub(); }
+    document.body.setAttribute("data-phase", "idle");
+    const ready = BS.status === "on" && BS.can.grade, kg = RIDER.kg ? RIDER.kg + RIDER.bike : 0, b = climbBest(c.id);
+    let h = '<section class="view scroll" aria-labelledby="wbTitle"><button type="button" class="link-btn back" data-act="wb-hub">‹ ' + (r ? "My routes" : "Real climbs") + "</button>";
+    h += '<header><p class="label">' + (r ? "My route · " : "Real climb · ") + esc(c.from) + '</p><h1 class="title" id="wbTitle">' + esc(c.name) + '</h1><p class="lede">' + esc(climbFacts(c) + (r ? ", " : " average, ") + Math.round(c.max) + "% at its steepest." + (c.part ? " Riding " + c.part + "." : "")) + (b ? " Your best: " + fmtClock(b * 1000) + "." : "") + "</p></header>";
+    const weight = weightHtml();
+    h += wbLinkHtml() + (kg ? "" : weight) + (r ? climbSvg(full, 120, null, r.part || [0, full.len]) + partHtml(r) : climbSvg(c, 120));
     if (c.note) h += '<p class="fine">' + esc(c.note) + "</p>";
     if (kg) h += weight;
-    if (kg) h += '<p class="total">About ' + Math.round(climbSecs(c, W, kg) / 60) + " min at " + W + " W (80% of your FTP).</p>";
+    if (kg) h += '<p class="total">' + estLine(c) + "</p>";
     h += '<div class="panel"><div class="panel-row"><div><p class="status">10-minute warm-up first</p><p class="status-note">' + r5(BK.ftp * 0.5) + "→" + r5(BK.ftp * 0.7) + ' W. You can skip it once it\'s going.</p></div><div class="seg wb-yn" role="group" aria-label="Warm-up">' + [["1", "Yes"], ["0", "No"]].map((o) => '<button type="button" data-act="cl-warm" data-v="' + o[0] + '" aria-pressed="' + ((wbState.warm !== false) === (o[0] === "1")) + '">' + o[1] + "</button>").join("") + "</div></div></div>";
-    h += climbRows(c) + '<p class="fine">Sections read from <a href="' + c.src + '" target="_blank" rel="noopener">VeloViewer\'s Strava profile</a>. Short dips ride as flat. Keep the page open with the screen on.</p>';
+    h += climbRows(c) + (r ? manageHtml(r) + '<p class="fine">Downhills ride as flat on the bike, its lowest gradient, but you still speed up on the road, to 60 km/h at most. Keep the page open with the screen on.</p>' : '<p class="fine">Sections read from <a href="' + c.src + '" target="_blank" rel="noopener">VeloViewer\'s Strava profile</a>. Short dips ride as flat. Keep the page open with the screen on.</p>');
     h += '<div class="sticky-bar">' + (wakeWontWork() ? '<p class="banner" role="status"><span class="dot warn"></span>' + esc(WAKE_WARN.replace("the run", "the ride")) + "</p>" : "") +
-      (ready && kg ? "" : '<p class="banner" role="status"><span class="dot warn"></span>' + (!ready ? (BS.status === "on" ? "This bike won't take a gradient from the app, so it can't ride climbs." : "Connect the bike to ride a climb.") : "Add your weight to start.") + "</p>") +
-      '<button type="button" class="btn primary wide" data-act="cl-start"' + (ready && kg ? "" : " disabled") + ">Start " + esc(c.name) + "</button></div></section>";
+      (ready && kg ? "" : '<p class="banner" role="status"><span class="dot warn"></span>' + (!ready ? (BS.status === "on" ? "This bike won't take a gradient from the app, so it can't ride hills." : r ? "Connect the bike to ride a route." : "Connect the bike to ride a climb.") : "Add your weight to start.") + "</p>") +
+      '<button type="button" class="btn primary wide" data-act="cl-start"' + (ready && kg ? "" : " disabled") + ">Start " + esc(r ? "route" : c.name) + "</button></div></section>";
     app.innerHTML = h;
     bcPaint(); wbPaint();
   }
@@ -5955,11 +6183,11 @@ window.BikeLink = (function () {
   }
   function paintClimb(t) {
     const c = B.climb, ph = B.phases[B.i], ok = bcFresh(), L = BS.live, i = secAt(c, B.d), g = c.g[i], set = (id, v) => { const e = $(id); if (e && e.innerHTML !== v) e.innerHTML = v; };
-    let up = 0; for (let k = i; k < c.g.length; k++) up += Math.max(0, c.g[k]) * (k === i ? (i + 1) * c.step - B.d : c.step) / 100;
-    const n = nextChange(c, B.d, 1), a = bAvgOf(ph.st);
+    let up = 0; for (let k = i; k < c.g.length; k++) up += Math.max(0, c.g[k]) * (c.at[k + 1] - (k === i ? B.d : c.at[k])) / 100;
+    const n = nextChange(c, B.d, c.route ? 2 : 1), a = bAvgOf(ph.st);
     set("phaseSub", B.paused ? "Paused. The bike's on easy." : BS.status !== "on" ? "Holding your place" : B.buildAt ? "Building up to the gradient" : a ? "Average so far " + a + " W" : "Your own gears");
     set("cG", G1(g) + "<small>%</small>");
-    set("cNext", n ? "<b>" + (n.up ? "Up" : "Eases") + " to " + G1(n.g) + "%</b> in " + (n.at - B.d >= 995 ? ((n.at - B.d) / 1000).toFixed(1) + " km" : Math.max(10, Math.round((n.at - B.d) / 10) * 10) + " m") + "<br><span>for " + Math.round(n.len / 50) * 50 + " m</span>" : "<b>Like this to the top</b>");
+    set("cNext", n ? "<b>" + (n.up ? "Up" : "Eases") + " to " + G1(n.g) + "%</b> in " + (n.at - B.d >= 995 ? ((n.at - B.d) / 1000).toFixed(1) + " km" : Math.max(10, Math.round((n.at - B.d) / 10) * 10) + " m") + "<br><span>for " + (n.len >= 995 ? (n.len / 1000).toFixed(1) + " km" : Math.max(50, Math.round(n.len / 50) * 50) + " m") + "</span>" : c.route ? "<b>Like this to the end</b>" : "<b>Like this to the top</b>");
     set("bWatts", ok && L.watts != null ? String(Math.round(L.watts)) : "–"); set("bCad", ok && L.cadence != null ? String(Math.round(L.cadence)) : "–");
     set("cV", (B.paused ? 0 : B.v * 3.6).toFixed(1)); set("cLeft", ((c.len - B.d) / 1000).toFixed(2)); set("cUp", String(Math.round(up))); set("cT", fmtClock(B.ct * 1000));
     set("totalClock", B.best ? "Best " + fmtClock(B.best * 1000) : fmtDist(c.len));
@@ -5972,9 +6200,9 @@ window.BikeLink = (function () {
     const c = r.climb; if (!c) return "";
     const box = (l, v, u) => '<div class="pace-box"><span class="label">' + l + '</span><span class="pace-val">' + v + "<small> " + u + "</small></span></div>", now = climbBest(c.id);
     let h = '<div class="panel"><p class="label">' + esc(c.name) + (c.done ? "" : " · not finished") + '</p><p class="bc-num">' + fmtClock(c.t * 1000) + "</p>";
-    if (c.done) h += '<p class="status">' + (!c.best ? "Your first time up it. That's the one to beat." : c.t < c.best ? "Your best at the time, by " + fmtClock((c.best - c.t) * 1000) + "." : c.t === c.best ? "Level with your best." : fmtClock((c.t - c.best) * 1000) + " off your best at the time.") + (now && now < c.t ? " Best now: " + fmtClock(now * 1000) + "." : "") + "</p>";
-    else h += '<p class="status-note">Only full climbs count for your best time.</p>';
-    return h + "</div>" + '<div class="pace-row">' + box("Distance", (c.dist / 1000).toFixed(2), "km") + box("Climbed", c.up, "m") + (c.avg != null ? box("Climb average", c.avg, "W") : "") + box("Speed", c.t ? (c.dist / c.t * 3.6).toFixed(1) : "0", "km/h") + '</div><p class="soft">The whole ride, warm-up and warm-down included:</p>';
+    if (c.done) h += '<p class="status">' + (!c.best ? (c.route ? "Your first time round it." : "Your first time up it.") + " That's the one to beat." : c.t < c.best ? "Your best at the time, by " + fmtClock((c.best - c.t) * 1000) + "." : c.t === c.best ? "Level with your best." : fmtClock((c.t - c.best) * 1000) + " off your best at the time.") + (now && now < c.t ? " Best now: " + fmtClock(now * 1000) + "." : "") + "</p>";
+    else h += '<p class="status-note">Only full rides of it count for your best time.</p>';
+    return h + "</div>" + '<div class="pace-row">' + box("Distance", (c.dist / 1000).toFixed(2), "km") + box("Climbed", c.up, "m") + (c.avg != null ? box(c.route ? "Route average" : "Climb average", c.avg, "W") : "") + box("Speed", c.t ? (c.dist / c.t * 3.6).toFixed(1) : "0", "km/h") + '</div><p class="soft">The whole ride, warm-up and warm-down included:</p>';
   }
 
   // ----- The ride screen for these rides (paintBike and renderBike hand over to it) -----
@@ -6004,7 +6232,7 @@ window.BikeLink = (function () {
     else set("bTarget", (bOnBike() ? bAim(ph, el) : ph.ramp ? "~" + bNowW(ph, el) : bRange(ph)) + "<small> W</small>");
     const n = ph.type !== "test" && bOnBike() ? bNudge0(ph) : 0;
     if (ph.type !== "test") set("bTgtLbl", "Target" + (n ? " " + (n > 0 ? "+" : "−") + Math.abs(n) : ""));
-    set("totalClock", after < Infinity ? fmtClock((left + after) * 1000) + " to go" : "Then the climb");
+    set("totalClock", after < Infinity ? fmtClock((left + after) * 1000) + " to go" : B.climb.route ? "Then the route" : "Then the climb");
     const fill = $("barFill"); if (fill) fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, el / ph.dur)).toFixed(4) + ")";
     bFreeBanner(t);
   }
@@ -7819,6 +8047,8 @@ window.BikeLink = (function () {
   function restoreGo() {
     const p = ui.bkPend; if (!p) return;
     const old = bkRead();
+    // A back-up made before My routes or your weight existed has nothing to say about them, so they stay
+    [RTEKEY, WTKEY].forEach((k) => { if (!(k in p.items) && k in old) p.items[k] = old[k]; });
     try {
       Object.keys(old).forEach((k) => { if (!(k in p.items)) localStorage.removeItem(k); });
       Object.keys(p.items).forEach((k) => localStorage.setItem(k, p.items[k]));
@@ -7972,11 +8202,23 @@ window.BikeLink = (function () {
       case "bike-plus": bNudge(1); break;
       case "bike-retry": LINK.retry().then((ok) => { if (ok) BS.error = ""; if (bRiding()) { B.cmd = null; B.badSaid = false; B.buildAt = Date.now(); renderBike(); } }); break;
       // WattBike page
-      case "wb-hub": ui.view = "wbHub"; ui.lastRun = null; render(); break;
-      case "wb-tab": wbState.tab = b.getAttribute("data-t"); render(); break;
+      case "wb-hub": ui.view = "wbHub"; wbState.del = null; ui.lastRun = null; render(); break;
+      case "wb-tab": wbState.msg = ""; wbState.tab = b.getAttribute("data-t"); render(); break;
       case "wb-open": wbState.id = b.getAttribute("data-id"); ui.view = "wbWork"; render(); break;
       case "wb-start": bFreeStartRide(wbState.id); break;
-      case "cl-open": wbState.climb = b.getAttribute("data-id"); ui.view = "wbClimb"; render(); break;
+      case "rt-new": wbState.msg = ""; wbState.form = { id: null, name: "", rows: [["", "", false]] }; ui.view = "wbForm"; render(); break;
+      case "rt-save": draftSave(); break;
+      case "rt-drop": wbState.draft = null; wbState.msg = ""; ui.view = "wbHub"; render(); break;
+      case "rt-edit": { const r = routeOf(wbState.climb); if (!r || r.kind !== "typed") break; wbState.form = { id: r.id, name: r.name, rows: r.rows.map((x) => [String(x[0]), String(Math.abs(x[1])), x[1] < 0]) }; ui.view = "wbForm"; render(); break; }
+      case "rt-form-drop": { const back = wbState.form && wbState.form.id; wbState.form = null; ui.view = back ? "wbClimb" : "wbHub"; render(); break; }
+      case "rf-add": if (wbState.form && wbState.form.rows.length < 200) { wbState.form.err = ""; wbState.form.rows.push(["", "", false]); keepScroll(); const q = app.querySelectorAll('[data-rf="0"]'); if (q.length) q[q.length - 1].focus(); } break;
+      case "rf-del": if (wbState.form && wbState.form.rows.length > 1) { wbState.form.err = ""; wbState.form.rows.splice(+b.getAttribute("data-i"), 1); keepScroll(); } break;
+      case "rf-dir": { const x = wbState.form && wbState.form.rows[+b.getAttribute("data-i")]; if (x) { x[2] = !x[2]; keepScroll(); } break; }
+      case "rf-save": formSave(); break;
+      case "rt-del": wbState.del = wbState.climb; keepScroll(); break;
+      case "rt-del-no": wbState.del = null; keepScroll(); break;
+      case "rt-del-go": if (wbState.del === wbState.climb && saveRoutes(ROUTES.filter((r) => r.id !== wbState.climb))) { wbState.del = null; wbState.climb = null; ui.view = "wbHub"; render(); } break;
+      case "cl-open": wbState.del = null; wbState.climb = b.getAttribute("data-id"); ui.view = "wbClimb"; render(); break;
       case "cl-warm": { const v = app.querySelector(".view"), y = v ? v.scrollTop : 0; wbState.warm = b.getAttribute("data-v") === "1"; render(); const n = app.querySelector(".view"); if (n) n.scrollTop = y; break; }
       case "cl-start": bClimbStart(wbState.climb, wbState.warm !== false); break;
       case "test-voice-wb": say("Effort 2 of 4. " + r5(BK.ftp * 0.975) + " watts for 8 minutes.", true); beep(880, 0.15, 0.25); break;
@@ -8048,6 +8290,10 @@ window.BikeLink = (function () {
   });
   app.addEventListener("change", (e) => {
     if (e.target.id === "restoreFile") { const f = e.target.files && e.target.files[0]; restorePick(f || null); try { e.target.value = ""; } catch (x) {} return; }
+    if (e.target.id === "gpxFile") { const f = e.target.files && e.target.files[0]; routePick(f || null); try { e.target.value = ""; } catch (x) {} return; }
+    if (e.target.id === "rtA" || e.target.id === "rtB") { partDrag(e.target.id, true); return; }
+    if (e.target.id === "rtRename") { const n = e.target.value.trim().slice(0, 60); if (n) saveRoutes(ROUTES.map((r) => (r.id === wbState.climb ? Object.assign({}, r, { name: n }) : r))); keepScroll(); return; }
+    if (e.target.id === "rtName" && wbState.draft) { const n = e.target.value.trim(); if (n) wbState.draft.name = n.slice(0, 60); return; }
     if (e.target.id === "rWeekSel") { const v = +e.target.value; ui.rWeek = v === Math.min(planWeek(), 10) ? null : v; render(); }
     if (e.target.id === "kgIn" || e.target.id === "bikeKgIn") {
       const mine = e.target.id === "kgIn", n = Math.round(+e.target.value * 10) / 10;
@@ -8063,6 +8309,13 @@ window.BikeLink = (function () {
     }
   });
   app.addEventListener("input", (e) => {
+    if (e.target.id === "rtA" || e.target.id === "rtB") { partDrag(e.target.id, false); return; }
+    if (wbState.form && (e.target.id === "rfName" || e.target.getAttribute("data-rf"))) {
+      const F = wbState.form, k = e.target.getAttribute("data-rf"), er = $("rfErr");
+      F.err = ""; if (er) er.textContent = "";
+      if (!k) F.name = e.target.value; else { F.rows[+e.target.getAttribute("data-i")][+k] = e.target.value; const q = $("rfSum"); if (q) q.innerHTML = formSum(F); }
+      return;
+    }
     // Mark done (v2): keep the form as typed, so switching Outdoor / Treadmill doesn't lose it; the average pace follows
     const lf = { logKm: "km", logMin: "min", logSec: "sec", logMins: "mins", logDate: "date" }[e.target.id];
     if (lf && ui.log) {
@@ -8088,7 +8341,7 @@ window.BikeLink = (function () {
   app.addEventListener("keydown", (e) => {
     if ((e.target.id === "kgInput" || e.target.id === "cKgInput") && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^tm(Dist|Min|Sec)In$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); tmSave(); }
-    if (/^(ftpIn|kgIn|bikeKgIn)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if (/^(ftpIn|kgIn|bikeKgIn|rtRename|rtName|rfName)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^log(Km|Min|Sec|Mins)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
     if (/^f(Km|RaceKm|Reps|RepM|RepT|Rec|Min|Sec)$/.test(e.target.id) && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
   });
