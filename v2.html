@@ -646,7 +646,7 @@ label.btn:active { transform: translateY(1px); }
 .wb-chart .e { fill: var(--fg-soft); opacity: 0.45; }
 .wb-chart line { stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .wb-key { margin-top: -0.6rem; }
-.controls.pair { grid-template-columns: 1fr 1fr; }
+.controls.duo { grid-template-columns: 1fr 1fr; }
 .wb-climb { display: block; width: 100%; }
 .wb-climb .c1 { fill: var(--fg-soft); opacity: 0.4; }
 .wb-climb .c2 { fill: var(--accent); }
@@ -663,6 +663,7 @@ label.btn:active { transform: translateY(1px); }
 .cl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
 .cl-grid .pace-box { padding: 0.55rem 0.7rem; min-width: 0; }
 .cl-grid .pace-val { font-size: 1.75rem; }
+.panel-row > .ftp-wrap { flex: none; }
 .wb-yn { width: 8rem; flex: none; }
 .wb-det summary { padding: 0.75rem 0; font-weight: 700; cursor: pointer; }
 .wb-just .section-title { margin-bottom: 0.25rem; }
@@ -4135,7 +4136,7 @@ window.BikeLink = (function () {
       return '<div class="confirm"><p class="q">End this workout?</p><button type="button" class="btn primary" data-act="bike-end-save">Save and finish</button>' +
         '<button type="button" class="btn" data-act="bike-end-discard">Discard</button><button type="button" class="link-btn" data-act="bike-end-cancel">Keep going</button></div>';
     }
-    if (B.phases[B.i].type === "climb") return '<div class="controls pair"><button type="button" class="btn" data-act="bike-pause">' + (B.paused ? "Resume" : "Pause") + '</button><button type="button" class="btn" data-act="bike-end">End</button></div><div class="gps-line"><span></span><button type="button" class="link-btn" data-act="lock">Lock screen</button></div>';
+    if (B.phases[B.i].type === "climb") return '<div class="controls duo"><button type="button" class="btn" data-act="bike-pause">' + (B.paused ? "Resume" : "Pause") + '</button><button type="button" class="btn" data-act="bike-end">End</button></div><div class="gps-line"><span></span><button type="button" class="link-btn" data-act="lock">Lock screen</button></div>';
     return '<div class="controls three"><button type="button" class="btn" data-act="bike-pause">' + (B.paused ? "Resume" : "Pause") + "</button>" +
       '<button type="button" class="btn" data-act="bike-skip"' + (B.paused ? " disabled" : "") + '>Skip</button><button type="button" class="btn" data-act="bike-end">End</button></div>' +
       '<div class="gps-line"><span></span><button type="button" class="link-btn" data-act="lock">Lock screen</button></div>';
