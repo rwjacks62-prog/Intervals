@@ -32,6 +32,13 @@ A card on home (eaten, target, left) opens the **Calories** page: dinner, food, 
 
 Saved data, new names only: `sub41-cal-v1` (details, food, favourites, Oura, padel lengths, accepted changes), `sub41-weight-v1` (weigh-ins), `sub41-dinners-v1` (copies of the dinners and plan). All are in backups, and restoring an older backup leaves them alone. The key is saved as `calories-plan-key`, so it's never in a backup.
 
+### Carbs, fat, breakfasts and lunches (29 Dec)
+
+- The planner's `meals.js` now also gives `carb` and `fat` per portion, and `MY_MEALS` (standard breakfasts and lunches), shown as one-tap buttons. Nothing is logged until it's tapped.
+- Tonight's planned dinner shows by itself, with what the day would have left after it. It's only logged by **Log dinner**.
+- Carbs and fat are optional when typing food and are kept in favourites. If a food has none entered, the day's total says it's incomplete. There are no carb or fat targets, and the calorie target is unchanged.
+- New optional fields only: `carb`, `fat`, `c1`, `f1`, `own` on foods, `carb` and `fat` on favourites, and `own` in `sub41-dinners-v1`. Food already logged isn't re-written, and older backups still restore.
+
 No weight, food or health figures belong in this repo: it's public.
 
 ## Free Strength: sets and reps (v2, 28 Dec)
