@@ -444,6 +444,24 @@ body.locked .controls, body.locked .gps-line { visibility: hidden; }
 .weight { display: flex; flex-direction: column; gap: 0.35rem; }
 .stepper { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) 3.25rem; align-items: center; gap: 0.5rem; }
 .step-btn { height: 3.25rem; border-radius: 0.875rem; border: 2px solid var(--fg); background: transparent; font-size: 1.8rem; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; }
+/* Rep check (30 Dec): solid buttons, so they don't look like the outlined weight ones */
+.rep-check { background: var(--panel); border-radius: 1rem; padding: 0.7rem 0.8rem 0.8rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.lead-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.lead-row .count-big { font-size: 4.5rem; }
+.rep-check + .rep-check { margin-top: -0.1rem; }
+.rep-check .rep-of { font-weight: 600; font-size: 0.95rem; color: var(--fg-soft); }
+.rep-row { display: grid; grid-template-columns: minmax(4.75rem, 1fr) minmax(5.5rem, 1.1fr) minmax(4.75rem, 1fr); align-items: center; gap: 0.6rem; }
+.rep-btn { appearance: none; height: 4.5rem; border: 0; border-radius: 1rem; background: var(--fg); color: var(--bg); font: inherit; font-size: 2.6rem; font-weight: 700; line-height: 1; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.rep-btn:active { transform: scale(0.97); }
+.rep-btn:disabled { opacity: 0.35; cursor: default; }
+.rep-btn:focus-visible, .rep-open:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.rep-val { text-align: center; line-height: 1.1; }
+.rep-val strong { display: block; font-family: var(--font-display); font-weight: 900; font-size: 3.4rem; line-height: 0.9; font-variant-numeric: tabular-nums; }
+.rep-val span { font-weight: 700; font-size: 0.95rem; }
+.rep-check.prev .rep-btn { height: 3.5rem; font-size: 2.1rem; }
+.rep-check.prev .rep-val strong { font-size: 2.4rem; }
+.rep-open { appearance: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2em; text-align: left; min-height: 2.75rem; padding: 0; cursor: pointer; touch-action: manipulation; }
+.summary li.rep-sets { flex-direction: column; gap: 0.5rem; border-top: 0; padding-top: 0; }
 .kg-wrap { display: flex; align-items: baseline; justify-content: center; gap: 0.3rem; min-width: 0; }
 .kg-input { width: 4ch; min-width: 0; padding: 0; border: 0; border-bottom: 3px solid var(--fg); border-radius: 0; background: transparent; color: var(--fg); font-family: var(--font-display); font-weight: 900; font-size: 3.25rem; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .kg-input::placeholder { color: var(--fg-soft); opacity: 0.6; }
@@ -4556,7 +4574,7 @@ window.BikeLink = (function () {
     if (isLight(w)) return "Lighter week: same weights, 2 rounds of every pair, 3–4 reps in reserve.";
     if (w > 10) return "Plan complete. Same rule: hit the top of the range on every set, then add 2 kg.";
     return (w === 1 ? "Week 1: finding your weights, so keep 1 more rep in reserve than usual. " : "") +
-      "Hit the top of the range on every set and the weight goes up 2 kg next time. Stopping short? Tap Stop set so the app knows." +
+      "Hit the top of the range on every set and the weight goes up 2 kg next time. Stopping short? Tap Stop set, or put the reps right in the rest." +
       (w >= 8 ? " Leg weights stay the same from week 8." : "");
   }
   // Every logged session with this move (newest first) and the sets done with a weight
@@ -4782,6 +4800,33 @@ window.BikeLink = (function () {
     if (C.k >= SETS.length - 1) { sFinish(true, prefix); return; }
     if (late) hush();
     sLead(C.k + 1, st.last ? "rest" : "change", late ? "" : prefix);
+  }
+  // Rep check (v2, 30 Dec 2026): the reps counted for a set can be put right with − and +, on the rest screen after it, the
+  // one after that, and the summary at the end. It changes that set's own reps in the session (saved at each tap), so
+  // everything worked out from them follows. Timed holds have no reps, so no check. Workouts opened from Activities can't be changed.
+  const REP_TOP = 99;
+  const repSet = (x) => !!(x && EX[x.ex] && !EX[x.ex].hold && typeof x.reps === "number");
+  const repRec = () => (ui.view === "lift" ? C : ui.view === "liftDone" && !ui.liftFrom ? ui.lastLift : null);
+  const repUnit = (x) => (x.reps === 1 ? "rep" : "reps") + (EX[x.ex].per ? " per " + EX[x.ex].per : EX[x.ex].alt ? " in total" : "");
+  function repNudge(i, d) {
+    const rec = repRec(), x = rec && rec.sets[i];
+    if (!repSet(x)) return;
+    const n = Math.min(REP_TOP, Math.max(0, x.reps + d));
+    if (n === x.reps) return;
+    x.reps = n;
+    if (rec === C) saveLift(); else if (rec.free) saveFL(); else saveStrength();
+    // Only the numbers are re-drawn, so the timer, the voice, the figure and a weight being typed carry on
+    app.querySelectorAll('[data-rep="' + i + '"]').forEach((el) => {
+      el.querySelector("strong").textContent = String(n);
+      el.querySelector(".rep-val span").textContent = repUnit(x);
+      el.querySelector('[data-act="rep-minus"]').disabled = n <= 0;
+      el.querySelector('[data-act="rep-plus"]').disabled = n >= REP_TOP;
+    });
+    if (rec === C) return;
+    const line = app.querySelector('[data-repline="' + x.ex + '"]'), row = perExercise(rec).find((y) => y.id === x.ex);
+    if (line && row) line.textContent = row.reps;
+    const cp = app.querySelector('[data-act="copy-lift"]'); if (cp) cp.textContent = "Copy summary";
+    if (ui.copyText) { ui.copyText = liftSummaryText(rec); const box = $("copyBox"); if (box) box.value = ui.copyText; }
   }
   function sStopSet() {
     if (!C || C.phase !== "set") return;
@@ -5925,7 +5970,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "29 Dec 2026 (2) · Calories: add your own sessions with Oura calories";
+  const APP_VER = "30 Dec 2026 · Strength: check and fix your reps after every set";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -8169,7 +8214,7 @@ window.BikeLink = (function () {
       const ex = EX[id];
       const val = ex.load === "none" ? rs.length + (rs.length === 1 ? " set" : " sets") : rs.map((r) => fmtKg(r.kg)).join(" · ") + " kg";
       const reps = rs.map((r) => r.reps).filter((r) => r != null);
-      out.push({ name: ex.name, val: val, reps: reps.length && !ex.hold ? reps.join(" · ") + " reps" : "" });
+      out.push({ id: id, name: ex.name, val: val, reps: reps.length && !ex.hold ? reps.join(" · ") + " reps" + (ex.per ? " per " + ex.per : "") : "" });
     });
     return out;
   }
@@ -8233,6 +8278,18 @@ window.BikeLink = (function () {
         '<button type="button" class="btn primary" data-act="lift-end-save">Save and finish</button>' : '<p class="soft">Nothing is logged yet.</p>') +
       '<button type="button" class="btn" data-act="lift-discard">Discard session</button><button type="button" class="link-btn" data-act="lift-end-cancel">Keep going</button></div>';
   }
+  function repCheckHtml(sets, i, lead, small) {
+    const x = sets[i], ex = EX[x.ex], of = ex.name + ", set " + x.set;
+    return '<div class="rep-check' + (small ? " prev" : "") + '" data-rep="' + i + '" role="group" aria-label="Reps for ' + esc(of) + '"><p class="rep-of">' + (lead ? esc(lead) + ": " + esc(of) : "Set " + x.set) + "</p>" +
+      '<div class="rep-row"><button type="button" class="rep-btn" data-act="rep-minus" data-i="' + i + '" aria-label="1 rep fewer"' + (x.reps <= 0 ? " disabled" : "") + ">−</button>" +
+      '<div class="rep-val" aria-live="polite"><strong>' + x.reps + "</strong><span>" + repUnit(x) + "</span></div>" +
+      '<button type="button" class="rep-btn" data-act="rep-plus" data-i="' + i + '" aria-label="1 rep more"' + (x.reps >= REP_TOP ? " disabled" : "") + ">+</button></div></div>";
+  }
+  // The set just done, then the one before it (in case the next set started before you'd put it right)
+  function repChecksHtml(sets) {
+    const n = sets.length - 1;
+    return (repSet(sets[n]) ? repCheckHtml(sets, n, "Just done", false) : "") + (repSet(sets[n - 1]) ? repCheckHtml(sets, n - 1, "Set before", true) : "");
+  }
   function stepperHtml(id) {
     const ex = EX[id], v = C.weights[id];
     if (ex.load === "none") return '<div class="weight"><span class="label">Weight</span><strong class="count-big" style="font-size:2.4rem">Bodyweight</strong></div>';
@@ -8279,12 +8336,17 @@ window.BikeLink = (function () {
     document.body.classList.toggle("is-paused", C.paused);
     const word = hold ? "Ready when you are" : C.leadType === "rest" ? "Rest" : C.leadType === "ready" ? "Get ready" : C.leadType === "go" ? "Starting" : "Next exercise";
     let h = '<section class="view run">' + liftTop() + '<div class="stage"><div class="stage-inner">';
-    h += '<p class="lead-word">' + esc(C.paused ? "Paused" : word) + "</p>";
-    if (!hold) h += '<div class="count-big" id="leadCount">' + Math.ceil(C.leadDur) + '</div><div class="bar" aria-hidden="true"><div id="leadBar"></div></div>';
+    // With a rep check on the screen the clock is smaller and the weight comes before the figure, so both stay in view
+    const checks = repChecksHtml(C.sets);
+    h += (checks ? '<div class="lead-row">' : "") + '<p class="lead-word">' + esc(C.paused ? "Paused" : word) + "</p>";
+    if (!hold) h += '<div class="count-big" id="leadCount">' + Math.ceil(C.leadDur) + "</div>";
+    if (checks) h += "</div>";
+    if (!hold) h += '<div class="bar" aria-hidden="true"><div id="leadBar"></div></div>';
+    h += checks;
     const rir = liftRir(ex);
     h += '<div class="next-card"><div class="tagline"><span class="tag-pill">' + st.tag + "</span><span>Set " + st.set + " of " + st.of + " · " + esc(doseText(ex)) + (rir ? " · " + esc(rir) : "") + "</span></div>" +
-      '<h2 class="ex-name">' + esc(ex.name) + '</h2><p class="cue">' + esc(ex.cue) + "</p>" +
-      '<div class="fig fig-next" data-fig="' + ex.anim + '" data-mode="demo"></div>' + stepperHtml(st.ex) + (ex.swap ? '<p class="swap">' + esc(ex.swap) + "</p>" : "") + "</div></div></div>";
+      '<h2 class="ex-name">' + esc(ex.name) + '</h2>' + (checks ? stepperHtml(st.ex) : "") + '<p class="cue">' + esc(ex.cue) + "</p>" +
+      '<div class="fig fig-next" data-fig="' + ex.anim + '" data-mode="demo"></div>' + (checks ? "" : stepperHtml(st.ex)) + (ex.swap ? '<p class="swap">' + esc(ex.swap) + "</p>" : "") + "</div></div></div>";
     if (!ui.confirmEnd && ui.swapAt === C.k && swapOpts(st.ex).length) h += swapPanel(st.ex);
     else if (!ui.confirmEnd && !C.paused && swapOpts(st.ex).length) h += '<p class="swap-link"><button type="button" class="link-btn" data-act="swap-open">Swap this move for today</button></p>';
     if (ui.confirmEnd) h += liftConfirm();
@@ -8362,7 +8424,18 @@ window.BikeLink = (function () {
     if (nw === 10) return lead + " It's race week, so legs go lighter.";
     return lead + " Any lift where you hit the top of the range on every set goes up 2 kg.";
   }
-  const liftListHtml = (r) => '<ul class="summary">' + perExercise(r).map((x) => "<li><span>" + esc(x.name) + "</span><span>" + esc(x.val) + (x.reps ? '<br><span class="soft">' + esc(x.reps) + "</span>" : "") + "</span></li>").join("") + "</ul>";
+  // At the end of a session (not from Activities), the last set can be checked, and each exercise opens to put any set right
+  function liftListHtml(r) {
+    const fix = r === repRec();
+    let n = r.sets.length - 1; while (fix && n >= 0 && !repSet(r.sets[n])) n--;
+    const checks = fix && n >= 0 ? repCheckHtml(r.sets, n, n === r.sets.length - 1 ? "Last set" : "Last set with reps", false) : "";
+    return checks + '<ul class="summary">' + perExercise(r).map((x) => {
+      const can = fix && r.sets.some((y) => y.ex === x.id && repSet(y)), open = can && ui.repOpen === r.id + x.id;
+      return "<li><span>" + esc(x.name) + (can ? '<br><button type="button" class="rep-open" data-act="rep-open" data-id="' + x.id + '" aria-expanded="' + open + '" aria-label="' + (open ? "Close" : "Change reps") + ", " + esc(x.name) + '">' + (open ? "Close" : "Change reps") + "</button>" : "") +
+        "</span><span>" + esc(x.val) + (x.reps ? '<br><span class="soft" data-repline="' + x.id + '">' + esc(x.reps) + "</span>" : "") + "</span></li>" +
+        (open ? '<li class="rep-sets">' + r.sets.map((y, i) => (y.ex === x.id && repSet(y) ? repCheckHtml(r.sets, i, "", true) : "")).join("") + "</li>" : "");
+    }).join("") + "</ul>";
+  }
   function renderLiftDone() {
     if (ui.lastLift.free) return renderFlDone();
     // Offers the easy run that's on the same day as this strength session in your week, if it isn't done yet.
@@ -9391,6 +9464,16 @@ window.BikeLink = (function () {
       case "add-rest": if (C && C.phase === "lead") { C.leadDur += 15; sFired = {}; saveLift(); sPaintLead((Date.now() - C.t0) / 1000); } break;
       case "lift-pause": sPause(); break;
       case "stop-set": sStopSet(); break;
+      case "rep-minus": repNudge(+b.getAttribute("data-i"), -1); break;
+      case "rep-plus": repNudge(+b.getAttribute("data-i"), 1); break;
+      case "rep-open": {
+        const id = b.getAttribute("data-id"), rec = repRec(); if (!rec) break;
+        ui.repOpen = ui.repOpen === rec.id + id ? null : rec.id + id;
+        const v = app.querySelector(".view"), top = v ? v.scrollTop : 0;
+        render();
+        const w = app.querySelector(".view"); if (w) w.scrollTop = top;
+        break;
+      }
       case "minus": nudge(-STEP); break;
       case "plus": nudge(STEP); break;
       case "lift-end": ui.confirmEnd = true; render(); break;

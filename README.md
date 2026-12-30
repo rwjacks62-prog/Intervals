@@ -54,6 +54,17 @@ No weight, food or health figures belong in this repo: it's public.
 
 Saved data: nothing existing is changed. Sessions are under their own key, `sub41-strength-free-v1` (`items`, `last`, `current`), and are in backups. Restoring a backup made before free Strength or circuits existed leaves the ones on the phone.
 
+## Rep check (v2, 30 Dec)
+
+After every set (plan and free Strength), the rest or changeover screen shows the reps counted for that set with large − and + buttons, and the set before it underneath. The finish screen shows the last set, and **Change reps** under each exercise opens all its sets.
+
+- Each tap changes that set's `reps` by 1 (0 to 99) and saves at once. Left alone, the counted number stands. The timer, voice and counting are unchanged.
+- Everything that shows or uses reps reads the same number: Activities, the summary, Copy summary (to paste into Strava) and the plan's next weights.
+- The number is per leg or arm where the move is done one side at a time ("reps per leg"), and the total for alternating moves. Timed holds have no check.
+- Only the session in progress, or just finished, can be changed. Workouts opened from Activities are read-only.
+
+Saved data: no names or fields changed.
+
 ## Circuits (v2, was Free strength)
 
 A circuit outside the plan. **Free workout → Strength → Circuits**.
