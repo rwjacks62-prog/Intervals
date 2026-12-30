@@ -5925,7 +5925,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "29 Dec 2026 · Calories: carbs and fat, one-tap breakfasts and lunches";
+  const APP_VER = "29 Dec 2026 (2) · Calories: add your own sessions with Oura calories";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -8714,13 +8714,14 @@ window.BikeLink = (function () {
   const figs = (m) => { const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null); return { id: m.id, name: m.name, kcal: m.kcal > 0 ? m.kcal : null, prot: m.prot > 0 ? m.prot : null, carb: n(m.carb), fat: n(m.fat), est: m.est !== false }; };
   // Your standard breakfasts and lunches (MY_MEALS in the planner's meals.js)
   const ownMeals = (o) => { const a = (k) => (isObj(o) && Array.isArray(o[k]) ? o[k].filter((m) => m && m.id && m.name && m.kcal > 0).map(figs) : []); return { breakfast: a("breakfast"), lunch: a("lunch") }; };
-  let CAL = { v: 1, set: null, food: {}, favs: [], oura: {}, pad: {}, adj: [], asked: null }, WG = { v: 1, items: [] }, DIN = { meals: [], own: null, week: null, at: 0 };
+  let CAL = { v: 1, set: null, food: {}, favs: [], oura: {}, pad: {}, sess: {}, adj: [], asked: null }, WG = { v: 1, items: [] }, DIN = { meals: [], own: null, week: null, at: 0 };
   try {
     const d = JSON.parse(localStorage.getItem(CALKEY) || "null");
     if (isObj(d)) {
       if (isObj(d.set) && d.set.age && d.set.cm && ymdDate(d.set.start) && ymdDate(d.set.end) && d.set.kg0 && d.set.goal) CAL.set = d.set;
       ["food", "oura", "pad"].forEach((k) => { if (isObj(d[k])) CAL[k] = d[k]; });
       Object.keys(CAL.food).forEach((k) => { if (!Array.isArray(CAL.food[k])) delete CAL.food[k]; else CAL.food[k] = CAL.food[k].filter((x) => isObj(x) && x.id && Number.isFinite(x.kcal)); });
+      if (isObj(d.sess)) Object.keys(d.sess).forEach((k) => { if (Array.isArray(d.sess[k])) CAL.sess[k] = d.sess[k].filter((x) => isObj(x) && x.id && x.name && Number.isFinite(x.kcal)); });
       ["favs", "adj"].forEach((k) => { if (Array.isArray(d[k])) CAL[k] = d[k].filter((x) => isObj(x) && Number.isFinite(x.kcal)); });
       if (typeof d.asked === "string") CAL.asked = d.asked;
     }
@@ -8781,20 +8782,31 @@ window.BikeLink = (function () {
   function doneBurn(day, kg) {
     const out = [], rest = restKcal(kg), on = (x) => x && x.date && ymd(new Date(x.date)) === day, min = (s) => Math.max(1, Math.round((s || 0) / 60));
     RS.history.filter(on).forEach((r) => {
-      if (r.bike) { out.push({ name: r.title, note: min(r.dur) + " min", kcal: rideKcal(r, rest) }); return; }
+      if (r.bike) { out.push({ name: r.title, note: min(r.dur) + " min", kcal: rideKcal(r, rest), src: "rec:" + r.date, kind: runKind(r) }); return; }
       const km = r.dist > 0 ? r.dist / 1000 : (r.dur || 0) / 330;
-      out.push({ name: isFree(r) ? "Free run" : { easy: "Easy run", intervals: "Intervals", long: "Long run", race: "Race" }[runKind(r)] || "Run", note: km.toFixed(1) + " km", kcal: BURN.run * kg * km });
+      out.push({ name: isFree(r) ? "Free run" : { easy: "Easy run", intervals: "Intervals", long: "Long run", race: "Race" }[runKind(r)] || "Run", note: km.toFixed(1) + " km", kcal: BURN.run * kg * km, src: "rec:" + r.date, kind: isFree(r) ? "free" : runKind(r) });
     });
-    S.sessions.filter(on).concat(FL.items.filter(on)).forEach((x) => out.push({ name: x.free ? "Free strength" : (SESSIONS[x.type] || {}).name || "Strength", note: min(x.durationSec) + " min", kcal: BURN.lift * kg * (x.durationSec || 0) / 3600 }));
-    CS.items.filter(on).forEach((x) => out.push({ name: "Circuit", note: min(x.durationSec) + " min", kcal: BURN.circ * kg * (x.durationSec || 0) / 3600 }));
-    PD.items.filter(on).forEach((x) => out.push({ name: "Padel", note: padMins(x.id) + " min", kcal: BURN.padel * kg * padMins(x.id) / 60, pad: x.id }));
+    S.sessions.filter(on).concat(FL.items.filter(on)).forEach((x) => out.push({ name: x.free ? "Free strength" : (SESSIONS[x.type] || {}).name || "Strength", note: min(x.durationSec) + " min", kcal: BURN.lift * kg * (x.durationSec || 0) / 3600, src: "rec:" + x.date, kind: x.free ? "free" : "strength" }));
+    CS.items.filter(on).forEach((x) => out.push({ name: "Circuit", note: min(x.durationSec) + " min", kcal: BURN.circ * kg * (x.durationSec || 0) / 3600, src: "rec:" + x.date, kind: "circuit" }));
+    PD.items.filter(on).forEach((x) => out.push({ name: "Padel", note: padMins(x.id) + " min", kcal: BURN.padel * kg * padMins(x.id) / 60, pad: x.id, src: "rec:" + x.date, kind: "padel" }));
     return out;
   }
-  // A day's burn. Planned sessions still to do today (or later) count until they're done, so the target is steady from the morning.
+  // From this day a session only counts once you add it with its Oura calories. Earlier days keep the estimates they had.
+  const SES_FROM = "2026-12-29";
+  const sesOn = (day) => CAL.sess[day] || [];
+  // Sessions you could add for a day: workouts saved in the app, then planned ones not done yet. Each is offered until it's added.
+  function sesOffers(day) {
+    const kg = kgOn(day), had = sesOn(day), used = {}, p = planItems(day);
+    const recs = doneBurn(day, kg).filter((x) => !had.some((y) => y.src === x.src));
+    // A planned session you added, then also saved in the app, is the same session: don't offer it twice
+    had.forEach((y) => { if (!y.kind || String(y.src).indexOf("plan:") !== 0) return; const i = recs.findIndex((x) => x.kind === y.kind); if (i >= 0) recs.splice(i, 1); });
+    const plan = p.items.filter((it) => !isDone(it, p.w) && !had.some((y) => y.src === "plan:" + it.id)).map((it) => Object.assign(planBurn(it, p.w, kg), { src: "plan:" + it.id, kind: it.t, plan: true }));
+    return recs.concat(plan);
+  }
+  // A day's burn. Before SES_FROM, saved workouts count by estimate.
   // Oura's active calories, if typed, replace the estimates AND the everyday allowance.
   function burnOn(day) {
-    const kg = kgOn(day), rest = restKcal(kg), move = rest * CAL_MOVE, rows = doneBurn(day, kg);
-    if (day >= calToday()) { const p = planItems(day); p.items.forEach((it) => { if (!isDone(it, p.w)) rows.push(Object.assign(planBurn(it, p.w, kg), { todo: true })); }); }
+    const kg = kgOn(day), rest = restKcal(kg), move = rest * CAL_MOVE, rows = day < SES_FROM ? doneBurn(day, kg) : sesOn(day).map((x) => ({ name: x.name, note: "Oura", kcal: x.kcal, ses: x.id }));
     const ex = rows.reduce((a, x) => a + x.kcal, 0), oura = Number.isFinite(CAL.oura[day]) ? CAL.oura[day] : null;
     return { rest: rest, move: move, rows: rows, ex: ex, oura: oura, total: rest + (oura != null ? oura : move + ex) };
   }
@@ -8868,7 +8880,7 @@ window.BikeLink = (function () {
   // ----- Dinners: from the meal planner page (public) and its plan (private, with your read-only key) -----
   const DIN_URL = "https://rwjacks62-prog.github.io/meal-planner/meals.js", PLAN_URL = "https://api.github.com/repos/rwjacks62-prog/meal-planner-data/contents/plan.json";
   const ghKey = () => { try { return localStorage.getItem(GHKEY) || ""; } catch (e) { return ""; } };
-  const calUi = { day: null, name: "", kcal: "", prot: "", carb: "", fat: "", slot: null, fav: false, edit: null, err: "", favEdit: false, meal: null, por: 1, setup: null, setErr: "", wgErr: "", ouErr: "", keyMsg: "", keyOpen: false, busy: false, wgAll: false, pad: null, week: 0 };
+  const calUi = { day: null, name: "", kcal: "", prot: "", carb: "", fat: "", slot: null, fav: false, edit: null, err: "", favEdit: false, meal: null, por: 1, ses: null, setup: null, setErr: "", wgErr: "", ouErr: "", keyMsg: "", keyOpen: false, busy: false, wgAll: false, pad: null, week: 0 };
   function dinMeals(text) {
     const w = {}; (new Function("window", text))(w); // meals.js only fills in window.MEALS and friends; it gets an empty stand-in
     return { meals: (w.MEALS || []).filter((m) => m && m.id && m.name).map(figs), own: w.MY_MEALS ? ownMeals(w.MY_MEALS) : null };
@@ -8957,9 +8969,9 @@ window.BikeLink = (function () {
   }
 
   function gapText(T) {
-    const b = T.burn, burn = "About " + nf(b.total) + " burned" + (b.rows.some((x) => x.todo) && b.oura == null ? ", with today's plan" : "");
+    const b = T.burn, burn = "About " + nf(b.total) + " burned" + (calUi.day >= SES_FROM && b.oura == null ? (b.rows.length ? ", with the sessions you've added" : ", with no sessions added") : "");
     if (!T.cut) return burn + ". " + (calUi.day < CAL.set.start ? "Maintenance until " + fmtDay(ymdDate(CAL.set.start)) + "." : calUi.day <= RACE_DAY ? "Maintenance up to the race." : "Maintenance.");
-    return burn + ", less " + nf(T.gap) + (T.floor ? ". Held at your " + nf(CAL_MIN) + " minimum." : T.hard ? ". A smaller gap to fuel a hard session." : ".");
+    return burn + ", less " + nf(T.gap) + (T.floor ? ". Held at your " + nf(CAL_MIN) + " minimum." : T.hard ? ". A smaller gap for a hard training day." : ".");
   }
   const slotNow = () => { const m = new Date().getHours(); return m < 11 ? "b" : m < 15 ? "l" : "s"; };
   const figText = (x) => (x.prot ? " · " + nf(x.prot) + " g protein" : "") + (Number.isFinite(x.carb) ? " · " + nf(x.carb) + " g carbs" : "") + (Number.isFinite(x.fat) ? " · " + nf(x.fat) + " g fat" : "");
@@ -9006,14 +9018,30 @@ window.BikeLink = (function () {
     if (ed) h += '<div class="notice-actions"><button type="button" class="btn small" data-act="cal-edit-x">Cancel</button><button type="button" class="btn small danger" data-act="cal-del">Delete</button></div>';
     return h + "</div></section>";
   }
+  // Add a session: pick it, then type the calories Oura gives for it
+  function sesHtml(day) {
+    const F = calUi.ses;
+    if (!F) return '<p class="label">Add a session</p><div class="cal-chips">' + sesOffers(day).map((x) => '<button type="button" class="cal-chip" data-act="cal-ses" data-id="' + esc(x.src) + '">+ ' + esc(x.name) + " <span>" + (x.plan ? "planned" : "saved in the app") + "</span></button>").join("") + '<button type="button" class="cal-chip" data-act="cal-ses" data-id="">+ Other session</button></div><p class="fine">Sessions only count once you add them here.</p>';
+    return '<div class="panel" id="sesForm"><p class="status">' + (F.id ? "Change " + esc(F.was) : "Add session") + '</p><div class="fields">' + fld("sesName", "Session", F.name, 'autocomplete="off" maxlength="60"') + fld("sesKcal", "Oura calories", F.kcal, 'inputmode="numeric" autocomplete="off"') + "</div>" +
+      '<p class="fine">Use the active calories Oura shows for this session.' + (F.est ? " The app would have guessed about " + nf(F.est) + "." : "") + '</p><p class="err" id="sesErr" role="alert">' + esc(F.err || "") + '</p><button type="button" class="btn primary" data-act="cal-ses-save">' + (F.id ? "Save changes" : "Add session") + '</button><div class="notice-actions"><button type="button" class="btn small" data-act="cal-ses-x">Cancel</button>' + (F.id ? '<button type="button" class="btn small danger" data-act="cal-ses-del">Delete</button>' : "") + "</div></div>";
+  }
+  function sesSave() {
+    const day = calUi.day, F = calUi.ses, name = F.name.trim().slice(0, 60), k = calNum(F.kcal), bad = (m, id) => { F.err = m; $("sesErr").textContent = m; $(id).focus(); };
+    if (!name) return bad("Give the session a name.", "sesName");
+    if (!(k > 0 && k <= 5000)) return bad("Enter the calories from Oura, like 450.", "sesKcal");
+    const old = sesOn(day).find((x) => x.id === F.id);
+    if (old) { old.name = name; old.kcal = Math.round(k); } else CAL.sess[day] = sesOn(day).concat([{ id: foodId(), name: name, kcal: Math.round(k), src: F.src || null, kind: F.kind || null }]);
+    calUi.ses = null; const saved = saveCal(); keepScroll(); if (saved) wkToast(old ? "Session changed." : "Session added.", false);
+  }
   function burnHtml(day, b) {
     const row = (n, note, k, off, more) => '<li><div class="cal-row' + (off ? " off" : "") + '"><span>' + esc(n) + (note ? "<small>" + esc(note) + "</small>" : "") + (more || "") + "</span><span>" + (off ? "Not counted" : nf(k)) + "</span></div></li>", ou = b.oura != null;
     let h = '<section class="cal-sec" aria-labelledby="cbT"><h2 class="section-title" id="cbT">Burned</h2><ul class="cal-list">' + row("Resting", "", b.rest) + row("Everyday movement", "est.", b.move, ou);
-    b.rows.forEach((x) => { h += row(x.name, x.note + (x.todo ? ", still to do" : "") + " · est.", x.kcal, ou, x.pad ? '<button type="button" class="link-btn" data-act="cal-pad" data-id="' + esc(x.pad) + '">Change length</button>' : "") +
+    b.rows.forEach((x) => { if (x.ses) { h += '<li><button type="button" class="cal-row' + (ou ? " off" : "") + '" data-act="cal-ses-edit" data-id="' + esc(x.ses) + '"><span>' + esc(x.name) + "<small>Oura calories</small></span><span>" + (ou ? "Not counted" : nf(x.kcal)) + " ›</span></button></li>"; return; } h += row(x.name, x.note + " · est.", x.kcal, ou, x.pad ? '<button type="button" class="link-btn" data-act="cal-pad" data-id="' + esc(x.pad) + '">Change length</button>' : "") +
       (x.pad && calUi.pad === x.pad ? '<li><div class="cal-row"><span><label class="label" for="calPad">Minutes played</label></span><span><input class="cal-in" id="calPad" style="width:5.5rem" inputmode="numeric" value="' + padMins(x.pad) + '"></span></div></li>' : ""); });
     if (ou) h += row("Oura active calories", "typed in", b.oura);
     h += row("Total", "", b.total) + "</ul>";
-    if (day <= calToday()) h += '<div class="fields">' + fld("calOura", "Oura active calories", ou ? b.oura : "", 'inputmode="numeric" autocomplete="off" placeholder="Optional"') + '<button type="button" class="btn" data-act="cal-oura" style="align-self:end">Save</button></div><p class="err" role="alert">' + esc(calUi.ouErr) + '</p><p class="fine">Oura\'s number replaces the estimates and everyday movement. Add it in the evening, when the day\'s total is nearly in. Clear it and save to go back.</p>';
+    if (day >= SES_FROM && day <= calToday()) h += sesHtml(day);
+    if (day <= calToday()) h += "<details" + (ou || calUi.ouErr ? " open" : "") + '><summary>Use Oura\'s whole-day total instead</summary><div class="fields">' + fld("calOura", "Active calories, whole day", ou ? b.oura : "", 'inputmode="numeric" autocomplete="off" placeholder="Optional"') + '<button type="button" class="btn" data-act="cal-oura" style="align-self:end">Save</button></div><p class="err" role="alert">' + esc(calUi.ouErr) + '</p><p class="fine">This replaces your sessions and everyday movement, so don\'t put one session\'s calories here. Clear it and save to go back.</p></details>';
     return h + "</section>";
   }
   // Weight: the 7-day average against the straight line to your target
@@ -9059,7 +9087,7 @@ window.BikeLink = (function () {
       fld("calKey", "Key", "", 'type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"') + '<p class="err" id="calKeyErr" role="alert"></p><button type="button" class="btn primary" data-act="cal-key-save">Save and check</button>' + (has ? '<button type="button" class="btn" data-act="cal-key-del">Remove the key</button>' : "") +
       '<details><summary>How to make the key</summary><ol class="cal-steps"><li>In Safari, sign in to github.com and open github.com/settings/personal-access-tokens/new</li><li>Token name: Calories read only.</li><li>Expiration: pick a date after the race.</li><li>Repository access: Only select repositories, then pick meal-planner-data and nothing else.</li><li>Permissions: add Contents and leave it on Read-only.</li><li>Tap Generate token, copy it, then paste it here.</li></ol></details></div>';
     const loss = planLoss(), want = (CAL.set.kg0 - CAL.set.goal) / LB;
-    h += "<details><summary>How the target is worked out</summary><p>Resting calories (Mifflin-St Jeor, men) + 30% for everyday movement + exercise. Training burns are estimates: treat them as a guide.</p><p>The gap is " + nf(cutAvg()) + " kcal a day on average: smaller on interval and long-run days, bigger on the rest, and never below " + nf(CAL_MIN) + " kcal eaten. Where that minimum limits a day, the other days take the difference.</p><p>At these targets the plan adds up to about " + loss.toFixed(1) + " lb" + (want - loss > 0.3 ? ", because the " + nf(CAL_MIN) + " minimum limits the gap" : "") + ".</p>" + (adjOn(calToday()) ? "<p>Changes you've accepted: " + (adjOn(calToday()) > 0 ? "+" : "−") + Math.abs(adjOn(calToday())) + " kcal a day.</p>" : "") + "</details>";
+    h += "<details><summary>How the target is worked out</summary><p>Resting calories (Mifflin-St Jeor, men) + 30% for everyday movement + the sessions you add, with their Oura calories. A planned session doesn't count until you add it.</p><p>The gap is " + nf(cutAvg()) + " kcal a day on average: smaller on interval and long-run days, bigger on the rest, and never below " + nf(CAL_MIN) + " kcal eaten. Where that minimum limits a day, the other days take the difference.</p><p>At these targets the plan adds up to about " + loss.toFixed(1) + " lb" + (want - loss > 0.3 ? ", because the " + nf(CAL_MIN) + " minimum limits the gap" : "") + ".</p>" + (adjOn(calToday()) ? "<p>Changes you've accepted: " + (adjOn(calToday()) > 0 ? "+" : "−") + Math.abs(adjOn(calToday())) + " kcal a day.</p>" : "") + "</details>";
     return h + "</section>";
   }
   function renderCal() {
@@ -9105,8 +9133,8 @@ window.BikeLink = (function () {
   function calAct(act, b) {
     const v = b.getAttribute("data-v"), day = calUi.day, i = +b.getAttribute("data-i"), f = document.activeElement; if (f && f.blur && /^INPUT$/.test(f.tagName)) f.blur();
     switch (act) {
-      case "cal-open": if (!R) stopGps(); ui.view = "cal"; Object.assign(calUi, { day: calToday(), setup: null, meal: null, por: 1, slot: null, favEdit: false, week: 0, pad: null, keyOpen: false, wgAll: false, ouErr: "", wgErr: "", asMeal: null }); formClear(); render(); if (CAL.set) dinLoad(false); break;
-      case "cal-go": { const d = b.getAttribute("data-d"); if (!ymdDate(d) || d > calToday()) break; Object.assign(calUi, { day: d, meal: null, por: 1, slot: null, pad: null, ouErr: "", wgErr: "", asMeal: null }); formClear(); render(); app.querySelector(".view").scrollTop = 0; break; }
+      case "cal-open": if (!R) stopGps(); ui.view = "cal"; Object.assign(calUi, { day: calToday(), ses: null, setup: null, meal: null, por: 1, slot: null, favEdit: false, week: 0, pad: null, keyOpen: false, wgAll: false, ouErr: "", wgErr: "", asMeal: null }); formClear(); render(); if (CAL.set) dinLoad(false); break;
+      case "cal-go": { const d = b.getAttribute("data-d"); if (!ymdDate(d) || d > calToday()) break; Object.assign(calUi, { day: d, ses: null, meal: null, por: 1, slot: null, pad: null, ouErr: "", wgErr: "", asMeal: null }); formClear(); render(); app.querySelector(".view").scrollTop = 0; break; }
       case "cal-set": setupOpen(); render(); app.querySelector(".view").scrollTop = 0; break;
       case "cal-set-x": calUi.setup = null; render(); break;
       case "cal-set-save": setupSave(); break;
@@ -9133,6 +9161,11 @@ window.BikeLink = (function () {
         break;
       }
       case "cal-pad": calUi.pad = calUi.pad === b.getAttribute("data-id") ? null : b.getAttribute("data-id"); keepScroll(); break;
+      case "cal-ses": { const src = b.getAttribute("data-id"), x = src ? sesOffers(day).find((y) => y.src === src) : null; if (src && !x) break; calUi.ses = { name: x ? x.name : "", kcal: "", src: src, kind: x ? x.kind : null, est: x ? x.kcal : 0 }; keepScroll(); const e = $(x ? "sesKcal" : "sesName"); if (e) { e.scrollIntoView({ block: "center" }); e.focus(); } break; }
+      case "cal-ses-edit": { const x = sesOn(day).find((y) => y.id === b.getAttribute("data-id")); if (!x) break; calUi.ses = { id: x.id, was: x.name, name: x.name, kcal: String(x.kcal) }; keepScroll(); const e = $("sesForm"); if (e) e.scrollIntoView({ block: "center" }); break; }
+      case "cal-ses-save": if (calUi.ses) sesSave(); break;
+      case "cal-ses-x": calUi.ses = null; keepScroll(); break;
+      case "cal-ses-del": CAL.sess[day] = sesOn(day).filter((x) => x.id !== calUi.ses.id); if (!CAL.sess[day].length) delete CAL.sess[day]; calUi.ses = null; saveCal(); keepScroll(); break;
       case "cal-oura": {
         const s = $("calOura") ? $("calOura").value.trim() : "", n = calNum(s);
         if (s === "") { delete CAL.oura[day]; calUi.ouErr = ""; } else if (n >= 0 && n <= 6000) { CAL.oura[day] = Math.round(n); calUi.ouErr = ""; } else calUi.ouErr = "Enter a number of calories, like 750.";
@@ -9170,6 +9203,7 @@ window.BikeLink = (function () {
       if ($("csBoth")) $("csBoth").textContent = setBoth(); if ($("csErr")) $("csErr").textContent = calUi.setErr = "";
       return;
     }
+    if (calUi.ses && (id === "sesName" || id === "sesKcal")) { calUi.ses[id === "sesName" ? "name" : "kcal"] = e.target.value; calUi.ses.err = $("sesErr").textContent = ""; }
     const k = { calName: "name", calKcal: "kcal", calProt: "prot", calCarb: "carb", calFat: "fat" }[id]; if (k) { calUi[k] = e.target.value; calUi.err = ""; if ($("calErr")) $("calErr").textContent = ""; }
   });
   app.addEventListener("change", (e) => {

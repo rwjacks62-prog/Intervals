@@ -22,10 +22,10 @@ Saved data: nothing changed. No saved names or fields are new or re-written.
 
 A card on home (eaten, target, left) opens the **Calories** page: dinner, food, burned, weight and the week. It only reads saved workouts; it never changes them.
 
-- **Target** = burned − the day's gap, never under 1,900 kcal. Burned = resting (Mifflin-St Jeor, men) + 30% for everyday movement + exercise. Planned sessions count from the morning until they're done, then the real one does.
+- **Target** = burned − the day's gap, never under 1,900 kcal. Burned = resting (Mifflin-St Jeor, men) + 30% for everyday movement + exercise. From 29 Dec 2026 a session only counts once it's added on the Calories page with its Oura calories; planned and saved workouts are offered as buttons. Earlier days keep their estimates.
 - **Gap**, for 7 lb in 6 weeks: about 450 on interval and long-run days and 640 on others, following the week as arranged. Where the 1,900 minimum stops a day having its full gap, the ordinary days take the rest, then the hard days (up to 600). Other goals scale from these. Outside the start and end dates: maintenance.
 - **Exercise, above resting (est.)**: runs 0.95 kcal per kg per km; strength 3.5, circuits 5 and padel 4.5 kcal per kg per hour; rides use their saved calories less resting, otherwise target watts and time. Padel is 90 minutes unless changed for that game.
-- **Oura**: a typed number replaces the exercise estimates and the everyday allowance. They're never added together.
+- **Oura**: each session has its own calories (`sess` in `sub41-cal-v1`). A typed whole-day total replaces the sessions and the everyday allowance. They're never added together.
 - **Weight**: the same saved weight as the WattBike climbs. A weigh-in updates it. With 2 weeks of weigh-ins, a weekly check may suggest up to 100 kcal a day more or less.
 - **Dinners** come from the meal planner's `meals.js` (`kcal` and `prot` per portion) and its private `plan.json`, read with a read-only key typed in on the phone. Copies are kept for when there's no signal.
 - Until the plan covers weeks 11 to 15 (stage 2), weeks 10 on count as normal weeks in the "adds up to" figure.
