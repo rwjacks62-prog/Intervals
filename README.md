@@ -8,6 +8,20 @@ The main link (`index.html`) now opens `v2.html`. To see the original page, open
 
 **Which version am I on?** The bottom of the v2 home page shows a version line, e.g. "Version 16 Dec 2026 · New home, Plan and Free workout". It changes with every update (`APP_VER` in `v2.html`). A Home Screen app keeps the old version until it's fully closed (swipe it away in the app switcher) and opened again, and GitHub Pages can serve the old file for up to 10 minutes after a push.
 
+## Ad version: pretend ads (30 Dec)
+
+`ads.html` opens `v2.html?ads`: the same page and code with pretend ads switched on, to test how they feel. Without `?ads` none of it runs. No ad network, tracking or accounts: the ad ("Wobblo", a made-up product) and its tune are made in the page.
+
+- **Where:** after a tap on any Start button (the workout begins once the ad closes), and in strength sessions at each change from one pair to the next. Nowhere else: not on Resume, in circuits, or between free Strength moves done one at a time. A plan session has 4 pairs, so 4 ads.
+- **The ad:** 30 seconds at most. A 27 s countdown, then a close button; it closes itself 3 s later (`AD_LEN`, `AD_AUTO`). The coach and beeps are silent, and no set or run can start behind it.
+- **Change of pair:** a 60 s break (`AD_BREAK`) in place of the 30 s rest, running behind the ad. Then the next pair, its weights and the bench are shown and said, with the usual countdown.
+- **A new Start button** must be added to `AD_STARTS`, or it won't show an ad.
+- **Home** has an "Ad version" label and a button to the page without ads.
+
+**One log.** Both pages use the same saved data in the same browser. iPhone gives each Home Screen icon its own data, so use one icon: the ad version's, which can open the other page inside itself. On both pages, coming back to one after the other has changed the data reads it in again (or, mid-workout, adds the other's workouts), so an old open page can't save over them.
+
+Saved data: no names or fields changed.
+
 ## Home, Plan, Free workout and Activities (v2, 16 Dec)
 
 - **Home:** Sub-41, the week ("Week 5 of 10") and today's sessions as you've arranged the week, with their details and Done ✓ (tap to open). On a rest day, or once today is done, it says so and shows the next session and its day. Unfinished notices stay at the top. Then two big buttons, **Continue with plan** and **Free workout**, a smaller **Activities** link, and the version line.

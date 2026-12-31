@@ -766,6 +766,32 @@ button.cal-row { cursor: pointer; touch-action: manipulation; }
 .cal-sec details summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
 .cal-sec details p + p { margin-top: 0.5rem; }
 .cal-steps { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.4rem; }
+/* Ad version (30 Dec 2026): pretend ads, only ever shown when the page is opened with ?ads (see "Pretend ads" in the script) */
+.ad-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin-top: 0.4rem; }
+.ad-tag { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 0.4rem; background: #FFC94A; color: #1A1D2E; font-size: 0.86rem; font-weight: 700; }
+.ad-kit { width: 100%; padding: 0.8rem 1rem; border-radius: 0.875rem; background: var(--panel); text-align: left; }
+.ad-kit ul { list-style: none; margin: 0.3rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.ad-kit li { line-height: 1.35; }
+.ad-kit li:first-child { font-size: 1.15rem; font-weight: 700; }
+.ad { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: #FFE3B8; color: #3A1D0A; outline: none; overflow: hidden;
+  padding: calc(env(safe-area-inset-top, 0px) + 0.9rem) max(18px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 1.2rem) max(18px, env(safe-area-inset-left, 0px)); -webkit-user-select: none; user-select: none; }
+.ad-top { display: flex; align-items: center; justify-content: space-between; min-height: 3.25rem; }
+.ad-badge { padding: 0.25rem 0.7rem; border-radius: 0.4rem; background: #3A1D0A; color: #FFE3B8; font-weight: 700; }
+.ad-count { min-width: 3.25rem; height: 3.25rem; padding: 0 0.6rem; display: grid; place-items: center; border: 3px solid #3A1D0A; border-radius: 1.7rem; font-weight: 700; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.ad-close { appearance: none; min-height: 3.25rem; padding: 0 1.2rem; border: 0; border-radius: 1.7rem; background: #3A1D0A; color: #FFFFFF; font: inherit; font-size: 1.1rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.ad-close:focus-visible { outline: 3px solid #C2410C; outline-offset: 3px; }
+.ad-mid { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; }
+.ad-mid svg { width: min(74vw, 19rem); max-height: 42vh; }
+.ad-name { font-family: var(--font-display); font-weight: 900; font-size: clamp(3.4rem, 19vw, 5.6rem); line-height: 0.9; color: #B93A0B; }
+.ad-line { min-height: 2.6em; max-width: 20rem; font-size: 1.35rem; font-weight: 700; line-height: 1.3; }
+.ad-foot { text-align: center; font-size: 0.95rem; min-height: 3em; }
+.ad-spoon { transform-box: view-box; transform-origin: 120px 92px; animation: adStir 1.875s ease-in-out infinite alternate; }
+.ad-steam path { animation: adSteam 2.8s ease-out infinite; }
+.ad-steam path:nth-child(2) { animation-delay: 0.9s; }
+.ad-steam path:nth-child(3) { animation-delay: 1.8s; }
+@keyframes adStir { from { transform: rotate(-17deg); } to { transform: rotate(17deg); } }
+@keyframes adSteam { 0% { opacity: 0; transform: translateY(10px); } 40% { opacity: 0.8; } 100% { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) { .ad-spoon, .ad-steam path { animation: none; opacity: 0.7; } }
 </style>
 </head>
 <body data-phase="idle">
@@ -1791,6 +1817,8 @@ window.BikeLink = (function () {
 (() => {
   "use strict";
   const TEST = /^#test/.test(location.hash), T0 = Date.now();
+  // Ad version (30 Dec 2026): only when opened with ?ads. AD.on: a pretend ad is on the screen. See "Pretend ads" below.
+  const ADS = /[?&]ads(=|&|$)/.test(location.search), AD = { on: false };
 
   // =====================================================================
   // Plan
@@ -2431,7 +2459,7 @@ window.BikeLink = (function () {
   // Anything else said during that wait waits too, and follows in order.
   let sayAfter = 0, sayTok = 0;
   function say(text, flush, lead) {
-    if (!text) return;
+    if (!text || AD.on) return; // the coach never talks over a pretend ad (ad version only)
     if (TEST) console.log("[cue] " + Math.round((Date.now() - T0) / 1000) + "s " + text);
     const live = $("live"); if (live) live.textContent = text;
     if (!synth) return;
@@ -2455,7 +2483,7 @@ window.BikeLink = (function () {
     } catch (e) {}
   }
   function beep(freq, dur, vol) {
-    if (!actx) return;
+    if (!actx || AD.on) return;
     try {
       const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
       o.type = "sine"; o.frequency.value = freq;
@@ -4565,6 +4593,7 @@ window.BikeLink = (function () {
     const Sx = SESSIONS[type];
     let t = Sx.warm.length * WARM_SECS + READY;
     Sx.pairs.forEach((pair, pi) => { t += roundsFor(type, pi, w) * (setTotal(setPlan(pair[0], EX[pair[0]])) + CHANGE + setTotal(setPlan(pair[1], EX[pair[1]])) + Sx.rest[pi]); });
+    if (ADS) for (let i = 0; i < Sx.pairs.length - 1; i++) t += AD_BREAK - Sx.rest[i]; // ad version: a longer break at each change of pair
     return t - Sx.rest[Sx.pairs.length - 1];
   }
   const sessMins = (type, w) => Math.round(sessSecs(type, w) / 60);
@@ -4733,7 +4762,7 @@ window.BikeLink = (function () {
   }
   const switchText = (ex) => SWITCH[ex.per] || "Switch sides.";
   function sTick() {
-    if (!C || ui.view !== "lift" || C.paused) { sPaintClock(); return; }
+    if (!C || ui.view !== "lift" || C.paused || AD.on) { sPaintClock(); return; }
     const t = Date.now(), e = (t - C.t0) / 1000;
     const at = (key, time, fn) => { if (e >= time && !sFired[key]) { sFired[key] = true; if (e - time < 2.5) fn(); } };
     if (C.phase === "warmup") {
@@ -4798,6 +4827,7 @@ window.BikeLink = (function () {
     const st = SETS[C.k], ex = EX[st.ex]; // (the move's load is the same in both)
     C.sets.push({ ex: st.ex, set: st.set, kg: ex.load === "none" ? null : C.weights[st.ex], reps: reps });
     if (C.k >= SETS.length - 1) { sFinish(true, prefix); return; }
+    if (ADS && adPairChange(C.k)) { adPairBreak(prefix, late); return; }
     if (late) hush();
     sLead(C.k + 1, st.last ? "rest" : "change", late ? "" : prefix);
   }
@@ -6298,7 +6328,7 @@ window.BikeLink = (function () {
   }
   // The screen stays on while you ride (until 5 minutes after you stop pedalling). Never lets go of a workout's own hold on it
   function bcWake() {
-    const riding = BS.status === "on" && Date.now() - bcPedalAt < 300000, busy = (R && !R.done) || (B && !B.done) || (C && ui.view === "lift") || (CC && ui.view === "circ");
+    const riding = BS.status === "on" && Date.now() - bcPedalAt < 300000, busy = (R && !R.done) || (B && !B.done) || (C && ui.view === "lift") || (CC && ui.view === "circ") || AD.on;
     if (riding && !AW.on && document.visibilityState === "visible") { bcAwake = true; requestWake(); }
     else if (!riding && bcAwake) { bcAwake = false; if (!busy) releaseWake(); }
   }
@@ -6397,7 +6427,8 @@ window.BikeLink = (function () {
     const rest = !pre && !after && !real.length, allDone = real.length > 0 && real.every((it) => isDone(it, w));
     let h = '<section class="view scroll" aria-labelledby="homeTitle">';
     h += '<header><p class="label">Sub-41 v2 · Your 10K plan</p><h1 class="title" id="homeTitle">Sub-41</h1><p class="plan-week">' +
-      (pre ? "Week 1 starts Mon 16 Nov" : after ? "Plan finished" : "Week " + w + ' <span class="soft">of 10' + (isLight(w) ? " · lighter week" : w === 10 ? " · race week" : "") + "</span>") + "</p></header>";
+      (pre ? "Week 1 starts Mon 16 Nov" : after ? "Plan finished" : "Week " + w + ' <span class="soft">of 10' + (isLight(w) ? " · lighter week" : w === 10 ? " · race week" : "") + "</span>") + "</p>" +
+      (ADS ? '<div class="ad-bar"><span class="ad-tag">Ad version</span><button type="button" class="link-btn" data-act="ads-off">Open the page without ads</button></div>' : "") + "</header>";
     if (S.current) h += unfinishedHtml(true);
     if (FL.current) h += flUnfinishedHtml();
     if (CC) h += circUnfinishedHtml();
@@ -8334,7 +8365,8 @@ window.BikeLink = (function () {
     const st = SETS[C.k], ex = exOf(st.ex), hold = C.phase === "hold", rest = C.leadType === "rest" && !hold;
     document.body.setAttribute("data-phase", rest ? "rest" : "idle");
     document.body.classList.toggle("is-paused", C.paused);
-    const word = hold ? "Ready when you are" : C.leadType === "rest" ? "Rest" : C.leadType === "ready" ? "Get ready" : C.leadType === "go" ? "Starting" : "Next exercise";
+    const kit = ADS && rest && adKitAt === C.k; // ad version: this rest is an equipment change
+    const word = hold ? "Ready when you are" : kit ? "Change equipment" : C.leadType === "rest" ? "Rest" : C.leadType === "ready" ? "Get ready" : C.leadType === "go" ? "Starting" : "Next exercise";
     let h = '<section class="view run">' + liftTop() + '<div class="stage"><div class="stage-inner">';
     // With a rep check on the screen the clock is smaller and the weight comes before the figure, so both stay in view
     const checks = repChecksHtml(C.sets);
@@ -8342,6 +8374,7 @@ window.BikeLink = (function () {
     if (!hold) h += '<div class="count-big" id="leadCount">' + Math.ceil(C.leadDur) + "</div>";
     if (checks) h += "</div>";
     if (!hold) h += '<div class="bar" aria-hidden="true"><div id="leadBar"></div></div>';
+    if (kit) h += adKitHtml();
     h += checks;
     const rir = liftRir(ex);
     h += '<div class="next-card"><div class="tagline"><span class="tag-pill">' + st.tag + "</span><span>Set " + st.set + " of " + st.of + " · " + esc(doseText(ex)) + (rir ? " · " + esc(rir) : "") + "</span></div>" +
@@ -9298,6 +9331,177 @@ window.BikeLink = (function () {
   });
 
   // =====================================================================
+  // Pretend ads (30 Dec 2026): the ad version is this same page opened with ?ads (ads.html goes there). Without ?ads, ADS is
+  // false and none of this runs. Nothing is loaded from anywhere, counted or saved: the ad, its product and its tune are all made here.
+  // 1. A tap on any button in AD_STARTS shows an ad, and the workout starts when it closes. A new Start button must be added there.
+  // 2. In strength sessions, each change from one pair to the next shows an ad inside a break of AD_BREAK seconds (adPairBreak).
+  // While AD.on is true: the coach and its beeps are silent (say, beep), the page behind can't be tapped, and sTick starts no set.
+  // =====================================================================
+  const AD_LEN = 27, AD_AUTO = 3, /* never on screen longer than 30 s in all */ AD_BREAK = 60, AD_LEFT_MIN = 15, AD_LEAD_MS = 1500;
+  const AD_STARTS = ["run-start", "f-start", "bike-start", "wb-start", "jr-start", "cl-start", "lift-start", "fl-start", "c-start"];
+  const AD_LINES = ["Lumpy porridge again?", "Wobblo is the pot that stirs itself.", "You sit. It stirs. Breakfast happens."];
+  if (ADS) {
+    document.title = "Sub-41 Training · Ad version";
+    const m = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (m) m.setAttribute("content", "Sub-41 Ads");
+  }
+  // An original tune: 16 bars at 143 beats a minute = 27 s. [beat, note (MIDI), beats long] for a 4-bar phrase, then its ending
+  const AD_TUNE = [[0, 67, 0.5], [0.5, 69, 0.5], [1, 72, 1], [2.5, 76, 0.5], [3, 74, 1], [4, 72, 0.5], [4.5, 69, 0.5], [5, 65, 1], [6.5, 69, 0.5], [7, 72, 1],
+    [8, 71, 0.5], [8.5, 74, 0.5], [9, 79, 1], [10.5, 77, 0.5], [11, 74, 1], [12, 76, 0.5], [12.5, 74, 0.5], [13, 72, 1.5]];
+  const AD_BASS = [48, 55, 41, 48, 43, 50, 48, 43]; // two to a bar
+  function adJingle() {
+    if (!actx) return null;
+    try {
+      if (actx.state !== "running") actx.resume();
+      const out = actx.createGain(), beat = 60 / 143, t0 = actx.currentTime + 0.05;
+      out.gain.value = 0.9; out.connect(actx.destination);
+      const note = (at, midi, len, type, vol) => {
+        const o = actx.createOscillator(), g = actx.createGain(), t = t0 + at * beat, d = len * beat;
+        o.type = type; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + d * 0.95);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + d);
+      };
+      for (let r = 0; r < 4; r++) {
+        AD_TUNE.forEach(([b, m, l]) => note(r * 16 + b, m + (r === 2 ? 12 : 0), l, "triangle", r === 2 ? 0.1 : 0.16));
+        AD_BASS.forEach((m, i) => note(r * 16 + i * 2, m, 0.8, "sine", 0.18));
+      }
+      return out;
+    } catch (e) { return null; }
+  }
+  // Shows an ad: a countdown of AD_LEN seconds, then a close button, then it closes itself after AD_AUTO more. done runs once it's gone.
+  // leadMs: how long the tune waits, so the last rep can be said first (that time counts as part of the ad).
+  function adShow(leadMs, done) {
+    if (AD.on) return;
+    AD.on = true;
+    const t0 = Date.now(), el = document.createElement("div");
+    el.className = "ad"; el.tabIndex = -1; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Test ad");
+    el.innerHTML = '<div class="ad-top"><span class="ad-badge">Test ad</span><span class="ad-count" id="adCount">' + AD_LEN + "</span></div>" +
+      '<div class="ad-mid"><svg viewBox="0 0 240 200" aria-hidden="true"><g class="ad-steam" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"><path d="M78 62q-10-12 0-24t0-24"/><path d="M122 56q-10-12 0-24t0-24"/><path d="M164 62q-10-12 0-24t0-24"/></g>' +
+      '<g class="ad-spoon"><rect x="114" y="22" width="12" height="96" rx="6" fill="#8A5A2B"/><circle cx="120" cy="20" r="13" fill="#8A5A2B"/></g>' +
+      '<ellipse cx="120" cy="92" rx="78" ry="16" fill="#F7EBD3"/><path d="M36 92h168v52a40 40 0 0 1-40 40H76a40 40 0 0 1-40-40z" fill="#B93A0B"/><path d="M36 92a84 17 0 0 0 168 0" fill="#F7EBD3"/>' +
+      '<rect x="12" y="110" width="28" height="16" rx="8" fill="#7E2606"/><rect x="200" y="110" width="28" height="16" rx="8" fill="#7E2606"/>' +
+      '<circle cx="95" cy="140" r="6" fill="#FFE3B8"/><circle cx="145" cy="140" r="6" fill="#FFE3B8"/><path d="M104 156q16 14 32 0" fill="none" stroke="#FFE3B8" stroke-width="6" stroke-linecap="round"/></svg>' +
+      '<p class="ad-name">Wobblo</p><p class="ad-line" id="adLine">' + AD_LINES[0] + "</p></div>" +
+      '<p class="ad-foot" id="adFoot">Made-up product. Nothing is for sale.</p>';
+    document.body.appendChild(el);
+    app.inert = true;
+    try { el.focus({ preventScroll: true }); } catch (e) {}
+    let tune = null, playing = false, closable = false, over = false, timer = null;
+    const close = () => {
+      if (over) return; over = true;
+      clearInterval(timer); document.removeEventListener("visibilitychange", back);
+      if (tune) { try { tune.gain.value = 0; tune.disconnect(); } catch (e) {} }
+      el.remove(); app.inert = false; AD.on = false;
+      try { if (actx && actx.state !== "running") actx.resume(); } catch (e) {} // so the coach's beeps carry on
+      done();
+    };
+    const tick = () => {
+      const e = (Date.now() - t0) / 1000;
+      if (!playing && e * 1000 >= leadMs) { playing = true; hush(); tune = adJingle(); }
+      if (e >= AD_LEN + AD_AUTO) { close(); return; }
+      const line = AD_LINES[Math.min(AD_LINES.length - 1, Math.floor(e * 3 / AD_LEN))], L = el.querySelector("#adLine");
+      if (L.textContent !== line) L.textContent = line;
+      if (e < AD_LEN) { const n = String(Math.ceil(AD_LEN - e)), c = el.querySelector("#adCount"); if (c.textContent !== n) c.textContent = n; return; }
+      if (!closable) {
+        closable = true;
+        const b = document.createElement("button"); b.type = "button"; b.className = "ad-close"; b.id = "adClose"; b.textContent = "Close ✕"; b.setAttribute("aria-label", "Close ad");
+        b.addEventListener("click", () => { unlockAudio(); close(); });
+        el.querySelector("#adCount").replaceWith(b);
+      }
+      const f = "Closes by itself in " + Math.ceil(AD_LEN + AD_AUTO - e), F = el.querySelector("#adFoot"); if (F.textContent !== f) F.textContent = f;
+    };
+    // Back after the screen was off: ask for the screen to stay on again (before a workout has started, nothing else does)
+    const back = () => { if (document.visibilityState === "visible") { wakeCheck(); tick(); } };
+    document.addEventListener("visibilitychange", back);
+    timer = setInterval(tick, 100);
+    tick();
+  }
+  // The ad after a tap on Start. iPhone only lets a page talk, or keep the screen on, once that's been asked for in a tap, and the ad
+  // may close by itself, so both are asked for here: one silent, empty line for the voice, and the screen for as long as the ad and workout last.
+  function adBefore(start) {
+    if (AD.on) return;
+    hush();
+    try { if (synth) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; synth.speak(u); } } catch (e) {}
+    requestWake();
+    adShow(0, () => {
+      start();
+      if (!((R && !R.done) || (B && !B.done) || (C && ui.view === "lift") || (CC && ui.view === "circ"))) releaseWake(); // it didn't start after all
+    });
+  }
+  // A Start tap that won't start anything (a free run with something left to fill in) shows its message, not an ad
+  const adDue = (act) => ADS && AD_STARTS.includes(act) && !(act === "f-start" && (!ui.free || freeBuild(ui.free).err));
+  // From set k to the next: a change from one pair of moves to another? (Not within a pair, and not moves done on their own.)
+  const adPairChange = (k) => { const a = SETS[k], b = SETS[k + 1]; return !!(a && b) && a.tag.length > 1 && b.tag.length > 1 && a.tag[0] !== b.tag[0]; };
+  let adKitAt = null; // the set whose rest is an equipment change
+  // The break: the clock starts now and runs behind the ad. Saved exactly like a normal rest.
+  function adPairBreak(prefix, late) {
+    if (late) hush();
+    sUnpause(); C.k++; C.phase = "lead"; C.leadType = "rest"; C.leadDur = AD_BREAK; C.t0 = Date.now(); sFired = {};
+    adKitAt = C.k;
+    saveLift();
+    const words = late ? "" : prefix;
+    if (words) say(words);
+    render();
+    adShow(words ? AD_LEAD_MS : 0, () => {
+      if (!C || ui.view !== "lift" || C.phase !== "lead") return;
+      const left = C.leadDur - (Date.now() - C.t0) / 1000;
+      if (left < AD_LEFT_MIN) C.leadDur += AD_LEFT_MIN - left; // the phone was locked during the ad: still time to set up
+      sFired = {};
+      saveLift(); render();
+      const p = adPair();
+      say("Next: " + EX[p.ids[0]].say + ". " + weightSpoken(p.ids[0]) + " Then " + EX[p.ids[1]].say + ". " + weightSpoken(p.ids[1]) + " Set up: " + p.kit.charAt(0).toLowerCase() + p.kit.slice(1).replace(/°/g, " degrees") + ".");
+    });
+  }
+  // The pair coming up: its two moves (with any swaps) and where the bench goes
+  function adPair() {
+    const tag = SETS[C.k].tag[0], ids = [...new Set(SETS.filter((x) => x.tag[0] === tag).map((x) => x.ex))], pi = PAIRS.indexOf(tag);
+    const as = !C.free && SESSIONS[C.type].pairs[pi].every((id) => ids.includes(id)); // the plan's own wording, unless a move is swapped
+    const at = [...new Set(ids.map((id) => FL_BENCH[id]).filter(Boolean))];
+    return { ids: ids, tag: tag, kit: as ? SESSIONS[C.type].kit[pi] : at.length ? at.join(", then ") : "No bench" };
+  }
+  function adKitHtml() {
+    const p = adPair();
+    return '<div class="ad-kit"><p class="label">Set up for pair ' + p.tag + "</p><ul><li>" + esc(p.kit) + "</li>" +
+      p.ids.map((id) => "<li>" + esc(EX[id].name) + ' · <strong data-adkg="' + id + '">' + esc(weightText(id)) + "</strong></li>").join("") + "</ul></div>";
+  }
+  function adKgPaint(id) { if (ADS) app.querySelectorAll('[data-adkg="' + id + '"]').forEach((x) => { x.textContent = weightText(id); }); }
+
+  // =====================================================================
+  // Two pages, one log (30 Dec 2026). This page and the ad version (or two tabs of either) read and save the same data, but each
+  // reads it only when it opens, so one left open could save its old copy over a workout done in the other. When you come back to
+  // a page and the saved data has changed since you left it: if no workout is on, it opens again with the new data; if one
+  // is, the other page's workouts are added to this page's lists. If nothing else has changed the data, this does nothing.
+  // =====================================================================
+  let away = null;
+  const logNow = () => { const o = {}; try { bkKeys().forEach((k) => { if (k !== DINKEY && k !== OPEN_KEY) o[k] = localStorage.getItem(k); }); } catch (e) {} return JSON.stringify(o); };
+  const inWorkout = () => AD.on || !!(R && !R.done) || !!(B && !B.done) || (!!C && ui.view === "lift") || (!!CC && ui.view === "circ");
+  function logLeave() { if (!away) away = { data: logNow(), busy: inWorkout() }; }
+  function logBackIn() {
+    if (!away || document.visibilityState !== "visible") return;
+    const a = away; away = null;
+    if (logNow() === a.data) return;
+    if (a.busy || inWorkout()) logAdd(); else location.reload();
+  }
+  function logAdd() {
+    const add = (key, field, mine, id, ok) => {
+      let d = null; try { d = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
+      if (!d || !Array.isArray(d[field])) return;
+      const have = new Set(mine.map(id)), more = d[field].filter((x) => x && ok(x) && !have.has(id(x)));
+      if (more.length) { mine.push(...more); if (key !== RTKEY) mine.sort((x, y) => String(x.date).localeCompare(String(y.date))); }
+    };
+    add(RKEY, "history", RS.history, (x) => x.date, (x) => x.date);
+    add(SKEY, "sessions", S.sessions, (x) => x.id || x.date, (x) => SESSIONS[x.type] && Array.isArray(x.sets));
+    add(FLKEY, "items", FL.items, (x) => x.id, (x) => x.free && Array.isArray(x.sets));
+    add(CKEY, "items", CS.items, (x) => x.id, (x) => Array.isArray(x.done));
+    add(PKEY, "items", PD.items, (x) => x.id, (x) => typeof x.id === "string");
+    add(RTKEY, "routes", RT.routes, (x) => x.id, (x) => x.id && typeof x.enc === "string");
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") logLeave(); else logBackIn(); });
+  window.addEventListener("pagehide", logLeave);
+  window.addEventListener("blur", logLeave);
+  window.addEventListener("focus", logBackIn);
+  window.addEventListener("pageshow", logBackIn);
+
+  // =====================================================================
   // Events
   // =====================================================================
   function nudge(d) {
@@ -9308,6 +9512,7 @@ window.BikeLink = (function () {
     C.weights[id] = v; saveLift();
     const inp = $("kgInput"); if (inp) inp.value = fmtKg(v);
     const sk = $("setKg"); if (sk) sk.textContent = weightText(id);
+    adKgPaint(id);
     const er = $("kgErr"); if (er) er.textContent = "";
   }
   function copyText(text, b) {
@@ -9318,6 +9523,11 @@ window.BikeLink = (function () {
     const b = e.target.closest("[data-act]"); if (!b) return;
     unlockAudio();
     const act = b.getAttribute("data-act");
+    if (AD.on) return;
+    if (adDue(act)) { adBefore(() => tapAct(act, b)); return; } // ad version only: the ad first, then the workout
+    tapAct(act, b);
+  });
+  function tapAct(act, b) {
     if (act.indexOf("bc-") === 0) { bcAct(act, b); return; } // the WattBike card
     if (act.indexOf("cal-") === 0) { calAct(act, b); return; } // Calories
     switch (act) {
@@ -9510,8 +9720,9 @@ window.BikeLink = (function () {
       case "copy-circ": if (ui.lastCirc) copyText(circText(ui.lastCirc), b); break;
       case "lift-end-save": hush(); sFinish(false, ""); break;
       case "copy-lift": copyText(liftSummaryText(ui.lastLift), b); break;
+      case "ads-off": location.href = "v2.html"; break; // ad version only: to the page without ads, in this same tab or Home Screen app
     }
-  });
+  }
   app.addEventListener("change", (e) => {
     if (e.target.id === "restoreFile") { const f = e.target.files && e.target.files[0]; restorePick(f || null); try { e.target.value = ""; } catch (x) {} return; }
     if (e.target.id === "gpxFile") { const f = e.target.files && e.target.files[0]; routePick(f || null); try { e.target.value = ""; } catch (x) {} return; }
@@ -9558,6 +9769,7 @@ window.BikeLink = (function () {
     }
     if (e.target.id === "kgInput" && C && SETS[C.k]) {
       C.weights[SETS[C.k].ex] = parseKg(e.target.value); saveLift();
+      adKgPaint(SETS[C.k].ex);
       const er = $("kgErr"); if (er) er.textContent = "";
     }
     if (e.target.id === "cKgInput" && CC) { circWeightsFor(CC); CC.weights[CC.list[CC.i]] = parseKg(e.target.value); saveCirc(); }
