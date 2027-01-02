@@ -508,6 +508,7 @@ body[data-phase="work"] .swap { color: var(--fg); }
 .km-grid span { font-size: 0.8rem; color: var(--fg-soft); }
 .done-next { color: var(--fg-soft); max-width: 40ch; }
 .done-actions { display: grid; gap: 0.6rem; }
+.ah-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .copy-box { width: 100%; min-height: 8rem; font: 0.85rem/1.4 ui-monospace, Menlo, monospace; border-radius: 0.75rem; border: 1px solid var(--line); padding: 0.6rem; background: var(--panel); color: var(--fg); }
 
 /* Route map (v2): street map once it loads; until then, or with no signal, the route drawn on its own */
@@ -4512,6 +4513,29 @@ window.BikeLink = (function () {
     bkOf(r).forEach((x) => lines.push(x.label + ": " + fmtClock(x.act * 1000) + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "") + ", target " + (x.zone === "build" ? x.lo + " rising to " + x.hi : x.lo + "–" + x.hi) + " W"));
     return lines.join("\n");
   }
+  // ----- Send a ride to Apple Health (2 Jan 2027) -----
+  // A web page can't write to Apple Health, so this opens an iPhone Shortcut with the ride's start, minutes and calories, and the
+  // Shortcut logs it. Oura can then import it. The page never hears back, so it only notes that the Shortcut was opened (r.ahk).
+  const AH_NAME = "Sub41 Ride";
+  function ahData(r) {
+    const d = new Date(r.date), day = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    const kg = kgOn(day) || 80, rest = CAL.set ? restKcal(kg) : 1800; // active calories only, as Apple Health expects
+    return { start: day + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()), minutes: Math.max(1, Math.round(r.dur / 60)), calories: Math.round(rideKcal(r, rest)) };
+  }
+  const ahUrl = (r) => "shortcuts://run-shortcut?name=" + encodeURIComponent(AH_NAME) + "&input=text&text=" + encodeURIComponent(JSON.stringify(ahData(r)));
+  function ahHtml(r) {
+    const x = ahData(r);
+    return '<div class="panel"><div><p class="status">Apple Health</p><p class="status-note">Cycling, ' + x.minutes + " min, about " + x.calories + " active kcal" + (r.ride && r.ride.kcal > 0 ? ", from the bike's power." : ", estimated from your targets.") + "</p></div>" +
+      '<a class="btn' + (r.ahk ? "" : " primary") + ' ah-btn" data-act="ah-send" href="' + esc(ahUrl(r)) + '">' + (r.ahk ? "Send again" : "Send to Apple Health") + "</a>" +
+      (r.ahk ? '<p class="status-note">Shortcut opened ' + esc(fmtDay(r.ahk)) + ". Check the ride is in Health before sending again, or it will be there twice.</p>" : "") +
+      '<details><summary>First time? Set up the Shortcut</summary><ol class="cal-steps"><li>Open the Shortcuts app, tap + and name the shortcut <strong>' + AH_NAME + "</strong>, exactly like that.</li>" +
+      "<li>Add <strong>Get Dictionary from Input</strong>. Set its input to <strong>Shortcut Input</strong>.</li>" +
+      "<li>Add <strong>Get Dictionary Value</strong>. Key: <strong>start</strong>. Dictionary: the one from step 2.</li>" +
+      "<li>Add it again with the key <strong>minutes</strong>, from the same dictionary.</li>" +
+      "<li>Add it again with the key <strong>calories</strong>, from the same dictionary.</li>" +
+      "<li>Add <strong>Log Workout</strong> and choose <strong>Cycling</strong>. Date: the start value. Duration: the minutes value, in minutes. Calories: the calories value, in kcal. Leave distance empty.</li>" +
+      "<li>Tap Done, come back here and tap Send. Allow access to Health when it asks.</li></ol></details></div>";
+  }
   function renderBikeDone() {
     const r = ui.lastRun, past = ui.doneFrom === "runs", acts = ui.doneFrom === "acts";
     document.body.setAttribute("data-phase", "done");
@@ -4524,6 +4548,7 @@ window.BikeLink = (function () {
     else h += '<ul class="summary">' + bkOf(r).map((x) => "<li><span>" + esc(x.label + (x.skipped ? " (skipped)" : x.partial ? " (stopped early)" : "")) + "</span><span>" + fmtClock(x.act * 1000) + " · " +
       (x.zone === "build" ? x.lo + "→" + x.hi : x.lo + "–" + x.hi) + " W</span></li>").join("") + "</ul>" +
       '<p class="fine">The page can\'t read the bike, so this saves the time in each block and its target watts.</p>';
+    h += ahHtml(r);
     h += '<div class="done-actions"><button type="button" class="btn" data-act="copy-run">Copy summary</button>';
     if (ui.copyText) h += '<textarea class="copy-box" id="copyBox" readonly>' + esc(ui.copyText) + "</textarea>";
     h += "</div>" + delBoxHtml();
@@ -6000,7 +6025,7 @@ window.BikeLink = (function () {
   const logBtnHtml = (it, w, d, from, cls) => '<button type="button" class="btn small' + (cls ? " " + cls : "") + '" data-act="log-open" data-from="' + from + '" data-t="' + it.t + '"' +
     (it.v ? ' data-v="' + it.v + '"' : "") + (it.s ? ' data-s="' + it.s + '"' : "") + ' data-w="' + w + '" data-d="' + d + '" aria-label="Mark ' + esc(it.label) + ' done">Mark done</button>';
   // Shown at the bottom of home, so you can tell which update the phone has loaded. Change it with every update.
-  const APP_VER = "30 Dec 2026 · Strength: check and fix your reps after every set";
+  const APP_VER = "2 Jan 2027 · WattBike: send a ride to Apple Health";
   const homeLabel = (pre, w) => '<p class="label">Sub-41 v2 · ' + (pre ? "Week 1 starts Mon 16 Nov" : shortWeek(planWeek()) + (isLight(w) ? " · lighter" : w === 10 ? " · race week" : "")) + "</p>";
 
   // ----- Activities (v2): your runs, strength sessions and padel, grouped by plan week, newest first -----
@@ -9647,6 +9672,7 @@ window.BikeLink = (function () {
       case "run-end-save": hush(); finishRun(Date.now(), false); break;
       case "run-end-discard": runDiscard(); break;
       case "lock": setLock(true); break;
+      case "ah-send": if (ui.lastRun) { ui.lastRun.ahk = new Date().toISOString(); saveRuns(); setTimeout(() => { if (ui.view === "runDone") render(); }, 800); } break; // the link itself opens Shortcuts
       case "copy-run": copyText(runSummaryText(ui.lastRun), b); break;
       case "hl": setHl(b.getAttribute("data-hl")); break;
       case "gpx": exportGpx(); break;
